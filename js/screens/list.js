@@ -1,0 +1,169 @@
+import * as db from '../db.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, highlighted, photoImg } from '../ui.js';
+import { tokens as searchTokens, patternMatches, matches } from '../search.js';
+import { formatHook, YARN_WEIGHTS, coverPhoto } from '../model.js';
+import { go } from '../app.js';
+
+const SORTS = [
+  ['UPDATED', 'Recently updated'],
+  ['TITLE', 'A–Z'],
+  ['FAVORITES', 'Favorites first'],
+  ['WORKED', 'Recently worked on'],
+];
+
+// Kept while the app is open, so coming back to the list keeps the search and filters.
+const state = { query: '', sort: 'UPDATED', favoritesOnly: false, categoryIds: new Set(), tags: new Set(), hooks: new Set(), weights: new Set(), scroll: 0 };
+
+export async function listScreen(root) {
+  const [docs, cats, savedSort] = await Promise.all([db.allPatterns(), db.categories(), db.getMeta('sort')]);
+  if (savedSort) state.sort = savedSort;
+  const patterns = docs.filter((d) => d.pattern.deletedAt == null);
+  const catName = new Map(cats.map((c) => [c.id, c.name]));
+
+  const results = h('div.list');
+  const chips = h('div.chips');
+  const search = h('input.search-input', {
+    type: 'search', placeholder: 'Search titles and tags', value: state.query, dir: 'auto',
+    autocomplete: 'off', enterkeyhint: 'search',
+    oninput: () => { state.query = search.value; render(); },
+  });
+
+  const allTags = [...new Map(patterns.flatMap((d) => d.tags).map((t) => [t.toLowerCase(), t])).values()]
+    .sort((a, b) => a.localeCompare(b));
+  const allHooks = [...new Set(patterns.flatMap((d) => d.hooks))].sort((a, b) => a - b);
+  const allWeights = YARN_WEIGHTS.filter(([k]) => patterns.some((d) => d.yarns.some((y) => y.weight === k)));
+
+  const kinds = [
+    { key: 'categoryIds', label: 'Category', options: cats.map((c) => [c.id, c.name]) },
+    { key: 'tags', label: 'Tags', options: allTags.map((t) => [t.toLowerCase(), `#${t}`]) },
+    { key: 'hooks', label: 'Hook', options: allHooks.map((x) => [x, formatHook(x)]) },
+    { key: 'weights', label: 'Yarn weight', options: allWeights },
+  ];
+
+  function accepts(d) {
+    const p = d.pattern;
+    return (!state.categoryIds.size || state.categoryIds.has(p.categoryId)) &&
+      (!state.tags.size || d.tags.some((t) => state.tags.has(t.toLowerCase()))) &&
+      (!state.hooks.size || d.hooks.some((x) => state.hooks.has(x))) &&
+      (!state.weights.size || d.yarns.some((y) => state.weights.has(y.weight))) &&
+      (!state.favoritesOnly || p.isFavorite);
+  }
+
+  function sorted(list, toks) {
+    const t = (d) => d.pattern.title.toLowerCase();
+    const by = {
+      UPDATED: (a, b) => b.pattern.updatedAt - a.pattern.updatedAt,
+      TITLE: (a, b) => t(a).localeCompare(t(b)),
+      FAVORITES: (a, b) => (b.pattern.isFavorite - a.pattern.isFavorite) || t(a).localeCompare(t(b)),
+      WORKED: (a, b) => ((b.pattern.lastWorkedAt || 0) - (a.pattern.lastWorkedAt || 0)) || (b.pattern.updatedAt - a.pattern.updatedAt),
+    }[state.sort];
+    return [...list].sort((a, b) => (toks.length ? matches(b.pattern.title, toks) - matches(a.pattern.title, toks) : 0) || by(a, b));
+  }
+
+  function renderChips() {
+    const chip = (label, active, onclick) => h('button.chip', { type: 'button', class: active ? 'active' : '', onclick }, label);
+    const active = kinds.filter((k) => state[k.key].size).length + (state.favoritesOnly ? 1 : 0);
+    fill(chips, 
+      chip([icon('star', 'small'), ' Favorites'], state.favoritesOnly, () => { state.favoritesOnly = !state.favoritesOnly; render(); }),
+      ...kinds.filter((k) => k.options.length).map((k) => {
+        const n = state[k.key].size;
+        return chip(n ? `${k.label} · ${n}` : k.label, n > 0, () => pickFilter(k));
+      }),
+      chip(SORTS.find(([k]) => k === state.sort)[1], false, pickSort),
+      active ? h('button.text-btn', { type: 'button', onclick: clearFilters }, 'Clear filters') : null,
+    );
+  }
+
+  function clearFilters() {
+    state.favoritesOnly = false;
+    kinds.forEach((k) => state[k.key].clear());
+    render();
+  }
+
+  async function pickFilter(kind) {
+    const set = state[kind.key];
+    const picked = new Set(set);
+    const body = h('div.option-list', kind.options.map(([value, label]) => h('label.option',
+      h('input', { type: 'checkbox', checked: picked.has(value), onchange: (e) => { if (e.target.checked) picked.add(value); else picked.delete(value); } }),
+      h('span', { dir: 'auto' }, label))));
+    const r = await dialog({ title: kind.label, body, buttons: [{ label: 'Clear', value: 'clear' }, { label: 'Done', value: 'done', primary: true }] });
+    if (r === 'clear') set.clear();
+    else if (r === 'done') { set.clear(); picked.forEach((v) => set.add(v)); }
+    render();
+  }
+
+  async function pickSort() {
+    const body = h('div.option-list', SORTS.map(([k, label]) => h('label.option',
+      h('input', { type: 'radio', name: 'sort', checked: state.sort === k, onchange: () => { state.sort = k; } }), label)));
+    await dialog({ title: 'Sort by', body, buttons: [{ label: 'Done', value: true, primary: true }] });
+    db.setMeta('sort', state.sort);
+    render();
+  }
+
+  function card(d, toks) {
+    const p = d.pattern;
+    const title = p.title.trim() || 'Untitled pattern';
+    const meta = [catName.get(p.categoryId), d.hooks.length ? d.hooks.map(formatHook).join(', ') : null, p.lastWorkedAt ? 'In progress' : null]
+      .filter(Boolean).join('  ·  ');
+    const tagLine = d.tags.map((t) => `#${t}`).join('  ');
+    const cover = coverPhoto(d);
+    const fav = iconButton('star', p.isFavorite ? 'Remove from favorites' : 'Add to favorites', async (e) => {
+      e.stopPropagation();
+      p.isFavorite = !p.isFavorite;
+      await db.patchPattern(p.id, { isFavorite: p.isFavorite });
+      render();
+    }, p.isFavorite ? 'fav on' : 'fav');
+    return h('div.card.pattern-card', { role: 'button', tabindex: 0, onclick: () => { state.scroll = window.scrollY; go(`#/p/${p.id}`); } },
+      cover ? photoImg(cover.fileName, 'thumb') : h('div.thumb.placeholder', icon('photo')),
+      h('div.card-text',
+        h('div.card-title', highlighted(title, toks)),
+        meta ? h('div.card-meta', meta) : null,
+        tagLine ? h('div.card-tags', highlighted(tagLine, toks)) : null),
+      fav);
+  }
+
+  function render() {
+    renderChips();
+    const toks = searchTokens(state.query);
+    const list = sorted(patterns.filter((d) => accepts(d) && (!toks.length || patternMatches(d.pattern.title, d.tags, toks))), toks);
+    if (!patterns.length) {
+      fill(results, h('div.empty', 'No patterns yet.', h('br'), 'Tap “New pattern” to add one, or restore a backup from the ⋮ menu → Settings & backup.'));
+    } else if (!list.length) {
+      fill(results, h('div.empty', 'No patterns match.'));
+    } else {
+      fill(results, ...list.map((d) => card(d, toks)));
+    }
+  }
+
+  const more = iconButton('more', 'More', (e) => menu(e.currentTarget, [
+    { label: 'Abbreviations', onclick: () => go('#/abbreviations') },
+    { label: 'Trash', onclick: () => go('#/trash') },
+    { label: 'How to add a pattern', onclick: () => go('#/help') },
+    { label: 'Settings & backup', onclick: () => go('#/settings') },
+  ]));
+
+  fill(root, 
+    topBar({ title: 'Crochet Notebook', actions: [more] }),
+    h('main.content',
+      h('div.search', icon('search'), search),
+      chips,
+      results),
+    h('button.fab', { type: 'button', onclick: newPattern }, icon('plus'), 'New pattern'),
+  );
+  render();
+  if (state.scroll) requestAnimationFrame(() => window.scrollTo(0, state.scroll));
+}
+
+async function newPattern() {
+  const choice = await dialog({
+    title: 'New pattern',
+    body: (finish) => h('div.kind-options',
+      h('button.kind-option', { type: 'button', onclick: () => finish('free') },
+        h('div.kind-title', 'Free text'), h('div.kind-text', 'Write it any way you like, in one block. Arabic or English.')),
+      h('button.kind-option', { type: 'button', onclick: () => finish('steps') },
+        h('div.kind-title', 'Parts & steps'), h('div.kind-text', 'Rounds and rows you can tick off one by one, split into parts like Head or Arms.')),
+      h('p.hint', 'You can switch later from ⋮ in the editor.')),
+    buttons: [{ label: 'Cancel', value: null }],
+  });
+  if (choice) go(`#/new/${choice}`);
+}

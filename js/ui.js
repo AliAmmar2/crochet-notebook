@@ -1,0 +1,281 @@
+// Small DOM helpers shared by the screens.
+import * as db from './db.js';
+import { highlightRanges, isRtlText } from './search.js';
+
+/** h('div.card', { onclick }, 'text', child) */
+export function h(tag, attrs, ...children) {
+  const [name, ...classes] = tag.split('.');
+  const el = document.createElement(name || 'div');
+  if (classes.length) el.className = classes.join(' ');
+  if (attrs != null && (typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs))) {
+    children.unshift(attrs);
+    attrs = null;
+  }
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className += ` ${v}`;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'value' || (k in el && k !== 'list' && typeof v !== 'string')) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  append(el, children);
+  return el;
+}
+
+/** Replaces el's children, skipping null/false (replaceChildren would print them as text). */
+export function fill(el, ...children) {
+  el.replaceChildren();
+  append(el, children);
+  return el;
+}
+
+function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+}
+
+const ICONS = {
+  back: '<path d="M15 5 8 12l7 7"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  more: '<circle cx="12" cy="5.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.6" fill="currentColor" stroke="none"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
+  star: '<path d="m12 3.5 2.6 5.6 6 .6-4.5 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.5-4.1 6-.6z"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+  trash: '<path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  photo: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
+  share: '<path d="M12 4v11M7.5 8.5 12 4l4.5 4.5M5 13v6.5h14V13"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  paste: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3.5h6V5M8.5 11h7M8.5 15h5"/>',
+  undo: '<path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/>',
+};
+
+export function icon(name, cls = '') {
+  const span = document.createElement('span');
+  span.className = `icon ${cls}`;
+  span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  return span;
+}
+
+export function iconButton(name, label, onclick, cls = '') {
+  return h('button.icon-btn', { type: 'button', 'aria-label': label, title: label, onclick, class: cls }, icon(name));
+}
+
+/** Top bar: back/close button, title, action buttons. */
+export function topBar({ back, backIcon = 'back', title, subtitle, actions = [] }) {
+  return h('header.topbar',
+    back ? iconButton(backIcon, backIcon === 'close' ? 'Close' : 'Back', back) : h('span.topbar-pad'),
+    h('div.topbar-title', h('div.title', { dir: 'auto' }, title || ''), subtitle ? h('div.subtitle', subtitle) : null),
+    h('div.topbar-actions', actions));
+}
+
+/** A popup menu anchored to a button. items: [{ label, onclick, danger?, checked? }] */
+export function menu(anchor, items) {
+  closeMenus();
+  const r = anchor.getBoundingClientRect();
+  const backdrop = h('div.menu-backdrop', { onclick: closeMenus });
+  const list = h('div.menu', { role: 'menu' },
+    items.filter(Boolean).map((it) => h('button.menu-item', {
+      type: 'button',
+      class: it.danger ? 'danger' : '',
+      onclick: () => { closeMenus(); it.onclick(); },
+    }, it.checked != null ? h('span.menu-check', it.checked ? icon('check') : '') : null, it.label)));
+  list.style.top = `${Math.min(r.bottom + 4, window.innerHeight - 40)}px`;
+  list.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+  document.body.append(backdrop, list);
+}
+
+export function closeMenus() {
+  document.querySelectorAll('.menu, .menu-backdrop').forEach((e) => e.remove());
+}
+
+/**
+ * A modal dialog. buttons: [{ label, value, primary?, danger? }].
+ * Resolves with the clicked button's value, or null when dismissed.
+ * body may be a function (finish) => node, so things inside it can close the dialog.
+ */
+export function dialog({ title, body, buttons = [{ label: 'OK', value: true, primary: true }], onOpen }) {
+  return new Promise((resolve) => {
+    const dlg = h('dialog.dialog');
+    const finish = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    dlg.append(
+      title ? h('h2.dialog-title', title) : '',
+      h('div.dialog-body', (typeof body === 'function' ? body(finish) : body) || ''),
+      h('div.dialog-buttons', buttons.map((b) => h('button.text-btn', {
+        type: 'button',
+        class: `${b.primary ? 'primary' : ''} ${b.danger ? 'danger' : ''}`,
+        onclick: () => finish(typeof b.value === 'function' ? b.value() : b.value),
+      }, b.label))),
+    );
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) finish(null); });
+    document.body.append(dlg);
+    dlg.showModal();
+    onOpen?.(dlg);
+  });
+}
+
+export const confirm = (title, message, confirmLabel = 'OK', danger = false) => dialog({
+  title,
+  body: h('p', message),
+  buttons: [{ label: 'Cancel', value: false }, { label: confirmLabel, value: true, primary: !danger, danger }],
+});
+
+let snackTimer;
+/** A short message at the bottom, optionally with an action such as Undo. */
+export function snackbar(text, action) {
+  document.querySelector('.snackbar')?.remove();
+  clearTimeout(snackTimer);
+  const bar = h('div.snackbar', h('span', text),
+    action ? h('button.text-btn', { type: 'button', onclick: () => { bar.remove(); action.onclick(); } }, action.label) : null);
+  document.body.append(bar);
+  snackTimer = setTimeout(() => bar.remove(), action ? 6000 : 3000);
+}
+
+// ---- Photos: object URLs are cached per file name ----
+const urls = new Map();
+export async function photoUrl(fileName) {
+  if (!fileName) return null;
+  if (urls.has(fileName)) return urls.get(fileName);
+  const blob = await db.getPhoto(fileName);
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  urls.set(fileName, url);
+  return url;
+}
+
+export function photoImg(fileName, cls = '') {
+  const img = h('img', { class: cls, alt: '', decoding: 'async', loading: 'lazy' });
+  photoUrl(fileName).then((u) => { if (u) img.src = u; else img.classList.add('missing'); });
+  return img;
+}
+
+/** Shrinks a picked image to at most 1600 px and stores it as JPEG; returns the file name. */
+export async function storePickedImage(file) {
+  const bitmap = await loadImage(file);
+  const max = 1600;
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+  const name = `${crypto.randomUUID ? crypto.randomUUID() : Date.now()}.jpg`;
+  await db.putPhoto(name, blob);
+  return name;
+}
+
+async function loadImage(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* fall back */ }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+export function photoViewer(photos, index) {
+  let i = index;
+  const img = h('img.viewer-img', { alt: '' });
+  const caption = h('div.viewer-caption', { dir: 'auto' });
+  const show = () => {
+    photoUrl(photos[i].fileName).then((u) => { img.src = u || ''; });
+    caption.textContent = photos[i].caption || (photos.length > 1 ? `${i + 1} / ${photos.length}` : '');
+  };
+  const close = () => overlay.remove();
+  const overlay = h('div.viewer', { onclick: (e) => { if (e.target === overlay || e.target === img) close(); } },
+    iconButton('close', 'Close', close, 'viewer-close'),
+    photos.length > 1 ? iconButton('back', 'Previous', () => { i = (i - 1 + photos.length) % photos.length; show(); }, 'viewer-prev') : null,
+    photos.length > 1 ? iconButton('back', 'Next', () => { i = (i + 1) % photos.length; show(); }, 'viewer-next') : null,
+    img, caption);
+  let startX = null;
+  overlay.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX; }, { passive: true });
+  overlay.addEventListener('touchend', (e) => {
+    if (startX == null || photos.length < 2) return;
+    const dx = e.changedTouches[0].clientX - startX;
+    if (Math.abs(dx) > 50) { i = (i + (dx < 0 ? 1 : -1) + photos.length) % photos.length; show(); }
+    startX = null;
+  });
+  show();
+  document.body.append(overlay);
+}
+
+/** Text with known abbreviations underlined; tapping one shows its meaning. */
+export function glossaryText(text, glossary, tag = 'span') {
+  const el = h(tag, { dir: 'auto' });
+  const hits = glossary ? glossary.find(text) : [];
+  let pos = 0;
+  for (const hit of hits) {
+    if (hit.start > pos) el.append(text.slice(pos, hit.start));
+    el.append(h('button.abbr', {
+      type: 'button',
+      onclick: (e) => { e.stopPropagation(); showAbbreviation(hit.entry); },
+    }, text.slice(hit.start, hit.end)));
+    pos = hit.end;
+  }
+  if (pos < text.length) el.append(text.slice(pos));
+  return el;
+}
+
+export function showAbbreviation(entry) {
+  const term = entry.terminology ? ` (${entry.terminology} terms)` : '';
+  dialog({ title: entry.abbreviation + term, body: h('p', { dir: 'auto' }, entry.meaning), buttons: [{ label: 'OK', value: true, primary: true }] });
+}
+
+/** Text with search matches marked. */
+export function highlighted(text, toks) {
+  const el = h('span', { dir: 'auto' });
+  let pos = 0;
+  for (const [s, e] of highlightRanges(text, toks)) {
+    if (s > pos) el.append(text.slice(pos, s));
+    el.append(h('mark', text.slice(s, e + 1)));
+    pos = e + 1;
+  }
+  if (pos < text.length) el.append(text.slice(pos));
+  return el;
+}
+
+/** One read-only step: label, text, stitch-count badge, note. Arabic steps read right to left. */
+export function stepView(step, glossary, dimmed = false) {
+  const rtl = isRtlText(step.text || step.label);
+  return h('div.step', { class: dimmed ? 'dimmed' : '', dir: rtl ? 'rtl' : 'ltr' },
+    step.label.trim() ? h('span.step-label', { dir: 'auto' }, step.label) : null,
+    h('div.step-body',
+      step.text.trim() ? glossaryText(step.text, glossary, 'div') : null,
+      step.note.trim() ? h('div.step-note', { dir: 'auto' }, step.note) : null),
+    step.stitchCount != null ? h('span.badge', `(${step.stitchCount})`) : null);
+}
+
+/** Text area that grows with its content. */
+export function autoGrow(textarea) {
+  const fit = () => { textarea.style.height = 'auto'; textarea.style.height = `${textarea.scrollHeight + 2}px`; };
+  textarea.addEventListener('input', fit);
+  requestAnimationFrame(fit);
+  return textarea;
+}
+
+export function debounce(fn, ms) {
+  let t = null;
+  const d = (...args) => { clearTimeout(t); t = setTimeout(() => { t = null; fn(...args); }, ms); };
+  /** Runs now if a call is waiting; otherwise does nothing. */
+  d.flush = () => { if (t !== null) { clearTimeout(t); t = null; return fn(); } return undefined; };
+  d.cancel = () => { clearTimeout(t); t = null; };
+  return d;
+}
+
+export const fmtDate = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });

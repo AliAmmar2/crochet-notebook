@@ -1,0 +1,84 @@
+import * as db from './db.js';
+import { closeMenus } from './ui.js';
+import { listScreen } from './screens/list.js';
+import { detailScreen } from './screens/detail.js';
+import { editorScreen } from './screens/editor.js';
+import { workScreen } from './screens/work.js';
+import { trashScreen, abbreviationsScreen, settingsScreen, helpScreen, purgeTrash } from './screens/other.js';
+
+const root = document.getElementById('app');
+let leaveGuard = null;
+let flushHook = null;
+let depth = 0; // how many screens deep we are, so Back never leaves the app
+
+/** Runs onLeave when the current screen is left; flush when the app goes to the background. */
+export function setLeaveGuard(onLeave, flush = onLeave) { leaveGuard = onLeave; flushHook = flush; }
+
+export function go(hash, replace = false) {
+  if (replace) {
+    history.replaceState({ depth }, '', hash);
+    route();
+  } else {
+    depth++;
+    history.pushState({ depth }, '', hash);
+    route();
+  }
+}
+
+export function back() {
+  if (depth > 0) history.back();
+  else go('#/', true);
+}
+
+async function route() {
+  closeMenus();
+  document.querySelectorAll('dialog.dialog').forEach((d) => { d.close(); d.remove(); });
+  document.querySelector('.viewer')?.remove();
+  flushHook = null;
+  if (leaveGuard) { const g = leaveGuard; leaveGuard = null; try { await g(); } catch (e) { console.error(e); } }
+  const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
+  const [screen, arg] = parts;
+  window.scrollTo(0, 0);
+  root.className = '';
+  try {
+    switch (screen) {
+      case '': case undefined: await listScreen(root); break;
+      case 'p': await detailScreen(root, arg); break;
+      case 'edit': await editorScreen(root, arg); break;
+      case 'new': await editorScreen(root, null, arg === 'free'); break;
+      case 'work': await workScreen(root, arg); break;
+      case 'trash': await trashScreen(root); break;
+      case 'abbreviations': await abbreviationsScreen(root); break;
+      case 'settings': await settingsScreen(root); break;
+      case 'help': helpScreen(root); break;
+      default: go('#/', true);
+    }
+  } catch (e) {
+    console.error(e);
+    root.textContent = `Something went wrong: ${e.message}`;
+  }
+}
+
+window.addEventListener('popstate', (e) => {
+  depth = e.state?.depth ?? 0;
+  route();
+});
+
+// Save edits when the app is sent to the background (iOS may close it without warning).
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushHook?.();
+});
+
+async function start() {
+  await db.init();
+  purgeTrash().catch(() => {});
+  history.replaceState({ depth: 0 }, '', location.hash || '#/');
+  await route();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+start().catch((e) => {
+  root.textContent = `Couldn't open the notebook: ${e.message}`;
+});
