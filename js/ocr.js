@@ -1,5 +1,6 @@
-// Reads the text in screenshots, on the device, with Tesseract (English + Arabic).
-// Nothing is uploaded. The reader (~9 MB) is fetched the first time it's used and
+// Reads the English text in screenshots, on the device, with Tesseract. Arabic isn't read here:
+// handwritten and Arabic patterns are written up separately and restored from a backup.
+// Nothing is uploaded. The reader (~7 MB) is fetched the first time it's used and
 // then kept by the service worker, so later imports work offline.
 
 const BASE = new URL('../vendor/tesseract/', import.meta.url).href;
@@ -76,7 +77,7 @@ export async function readScreenshots(files, onStatus = () => {}) {
   onStatus('Getting the text reader ready…', 0);
   if (!window.Tesseract) await loadScript(`${BASE}tesseract.min.js`);
   let index = 0;
-  const worker = await window.Tesseract.createWorker(['ara', 'eng'], 1, {
+  const worker = await window.Tesseract.createWorker('eng', 1, {
     workerPath: `${BASE}worker.min.js`,
     corePath: `${BASE}core`,
     langPath: `${BASE}lang`,

@@ -238,7 +238,7 @@ async function newPattern() {
         h('button.kind-option', { type: 'button', onclick: () => finish('steps') },
           h('div.kind-title', 'Parts & steps'), h('div.kind-text', 'Rounds and rows you can tick off one by one, split into parts like Head or Arms.')),
         h('label.kind-option', picker,
-          h('div.kind-title', 'From screenshots'), h('div.kind-text', 'Pick one or more screenshots (Instagram, YouTube, a website…). The text is read on your phone and turned into steps you can check.')),
+          h('div.kind-title', 'From screenshots'), h('div.kind-text', 'Pick one or more screenshots of a pattern written in English (Instagram, YouTube, a website…). The text is read on your phone and turned into steps you can check.')),
         h('p.hint', 'You can switch later from ⋮ in the editor.'));
     },
     buttons: [{ label: 'Cancel', value: null }],

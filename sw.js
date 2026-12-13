@@ -1,6 +1,6 @@
 // Keeps the app's own files on the device so it opens without internet.
 // Change VERSION whenever any file changes, so phones pick up the new version.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = `crochet-${VERSION}`;
 // The screenshot reader is big and rarely changes, so it lives in its own cache that survives
 // app updates; it is only filled the first time someone imports screenshots.
@@ -42,6 +42,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('crochet-') && k !== CACHE) || (k.startsWith('reader-') && k !== READER_CACHE)).map((k) => caches.delete(k))))
+      // Arabic reading was removed; drop its language file if an older version saved it.
+      .then(() => caches.open(READER_CACHE).then((c) => c.delete('./vendor/tesseract/lang/ara.traineddata.gz')))
       .then(() => self.clients.claim()),
   );
 });
