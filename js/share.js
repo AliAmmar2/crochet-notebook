@@ -112,8 +112,8 @@ function textLines(doc, categoryName) {
   const lines = [];
   const add = (text, size = 30, opts = {}) => lines.push({ text, size, bold: false, color: '#222', gap: 0, ...opts });
   const meta = [categoryName, doc.hooks.length ? `Hook ${doc.hooks.map(formatHook).join(', ')}` : null].filter(Boolean).join('  ·  ');
-  if (meta) add(meta, 28, { color: '#6b5848' });
-  if (p.source.trim()) add(`Source: ${p.source.trim()}`, 28, { color: '#6b5848' });
+  if (meta) add(meta, 28, { color: '#3c5856' });
+  if (p.source.trim()) add(`Source: ${p.source.trim()}`, 28, { color: '#3c5856' });
   if (p.notes.trim()) {
     add('Notes', 34, { bold: true, gap: 24 });
     for (const l of p.notes.trimEnd().split('\n')) add(l);
@@ -130,11 +130,11 @@ function textLines(doc, categoryName) {
       if (!s.steps.length && !source && !sec.notes.trim()) continue;
       const name = sec.name.trim();
       if (name || sec.quantity > 1) add([name || 'Part', sec.quantity > 1 ? `(make ${sec.quantity})` : ''].filter(Boolean).join('  '), 34, { bold: true, gap: 28 });
-      if (source) add(`Same as ${source.section.name.trim() || 'another part'}${sec.linkNote.trim() ? ` — ${sec.linkNote.trim()}` : ''}`, 28, { color: '#6b5848' });
-      if (sec.notes.trim()) for (const l of sec.notes.trimEnd().split('\n')) add(l, 28, { color: '#6b5848' });
+      if (source) add(`Same as ${source.section.name.trim() || 'another part'}${sec.linkNote.trim() ? ` — ${sec.linkNote.trim()}` : ''}`, 28, { color: '#3c5856' });
+      if (sec.notes.trim()) for (const l of sec.notes.trimEnd().split('\n')) add(l, 28, { color: '#3c5856' });
       for (const st of s.steps) {
         add([st.label, st.text, st.stitchCount != null ? `(${st.stitchCount})` : ''].filter((x) => x && String(x).trim()).join('  '));
-        if (st.note?.trim()) add(st.note.trim(), 26, { color: '#6b5848' });
+        if (st.note?.trim()) add(st.note.trim(), 26, { color: '#3c5856' });
       }
     }
   }
@@ -176,7 +176,7 @@ function textPages(doc, categoryName, force = false) {
     }
   };
   newPage();
-  draw(title, 54, true, '#a94f1e');
+  draw(title, 54, true, '#00807e');
   y += 8;
   for (const l of lines) {
     y += l.gap || 0;

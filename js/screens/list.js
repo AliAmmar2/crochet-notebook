@@ -20,6 +20,7 @@ export async function listScreen(root) {
   if (savedSort) state.sort = savedSort;
   const patterns = docs.filter((d) => d.pattern.deletedAt == null);
   const catName = new Map(cats.map((c) => [c.id, c.name]));
+  const catIndex = new Map(cats.map((c, i) => [c.id, i])); // each category gets its own card colour
 
   const results = h('div.list');
   const chips = h('div.chips');
@@ -115,7 +116,7 @@ export async function listScreen(root) {
       render();
     }, p.isFavorite ? 'fav on' : 'fav');
     const el = h('div.card.pattern-card', {
-      role: 'button', tabindex: 0,
+      role: 'button', tabindex: 0, style: `--tint: var(--tint-${catIndex.has(p.categoryId) ? catIndex.get(p.categoryId) % 6 : tintOf(p.id)})`,
       onclick: () => { if (el.dataset.swiped) return; state.scroll = window.scrollY; go(`#/p/${p.id}`); },
     },
     cover ? photoImg(cover.fileName, 'thumb') : logoImg('thumb'),
@@ -304,4 +305,11 @@ function syncButton() {
     label.textContent = s.state === 'needs-tap' || s.state === 'error' || (s.state === 'syncing' && s.message) ? text : '';
   });
   return btn;
+}
+
+/** A colour (0–5) for a pattern with no category, from its id. */
+function tintOf(key) {
+  let n = 0;
+  for (const ch of String(key)) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  return n % 6;
 }

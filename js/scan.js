@@ -145,7 +145,7 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
         const zoomSrc = 120 / 2.5 / scale; // 2.5× the screen size
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 120, 120);
         ctx.drawImage(src.canvas, x - zoomSrc / 2, y - zoomSrc / 2, zoomSrc, zoomSrc, 0, 0, 120, 120);
-        ctx.strokeStyle = '#ff7a2f'; ctx.lineWidth = 2;
+        ctx.strokeStyle = '#2ec4bd'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(60, 48); ctx.lineTo(60, 72); ctx.moveTo(48, 60); ctx.lineTo(72, 60); ctx.stroke();
         // Keep the magnifier away from the finger: opposite top corner.
         const left = x * scale < dw / 2;
