@@ -409,3 +409,13 @@ label.text-btn { cursor: pointer; }
 @keyframes sync-pulse { 50% { opacity: .35; } }
 .sync-status { font-size: 14px; }
 .sync-status.error { color: var(--error, #b3261e); }
+
+/* ---- App logo as the default cover ---- */
+.logo-img { background: #fff; object-fit: contain; }
+.thumb.logo-img { padding: 5px; box-sizing: border-box; object-fit: contain; }
+.logo-cover { display: flex; justify-content: center; background: #fff; border-radius: 12px; padding: 18px 0; }
+.logo-cover .logo-img { width: 46%; max-width: 220px; height: auto; display: block; }
+.cover-edit { display: flex; gap: 14px; align-items: center; }
+.cover-preview { width: 96px; height: 96px; border-radius: 12px; object-fit: cover; flex: none; background: var(--high); }
+.cover-preview.logo-img { object-fit: contain; padding: 6px; box-sizing: border-box; background: #fff; }
+.cover-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }

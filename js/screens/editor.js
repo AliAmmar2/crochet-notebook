@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, logoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { parse } from '../parser.js';
 import {
   newDoc, newSection, newStep, newId, isBlank, formatHook, linkTargets, sectionById,
@@ -145,12 +145,37 @@ export async function editorScreen(root, id, freeText) {
     return file;
   }
 
-  /** Photos of the finished piece; one of them is the cover. */
+  /** Optional cover photo; without one the app logo is shown. */
+  function coverEditor() {
+    const cover = coverPhoto(doc);
+    const file = h('input', {
+      type: 'file', accept: 'image/*', hidden: true,
+      onchange: async () => {
+        const f = file.files[0];
+        file.value = '';
+        if (!f) return;
+        const before = new Set(doc.photos);
+        await addPictures([f], null);
+        const added = doc.photos.find((x) => !before.has(x));
+        if (added) { doc.pattern.coverPhotoId = added.id; changed(); render(); }
+      },
+    });
+    return h('div.field', h('span.field-label', 'Cover photo'),
+      h('div.cover-edit',
+        cover ? photoImg(cover.fileName, 'cover-preview') : logoImg('cover-preview'),
+        h('div.cover-actions',
+          h('span.hint', cover ? 'Shown on the pattern list and at the top of the pattern.' : 'Optional. The app logo is shown until you add one.'),
+          h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), cover ? ' Change cover' : ' Add cover photo'),
+          cover ? h('button.text-btn', { type: 'button', onclick: () => { doc.pattern.coverPhotoId = 'logo'; changed(); render(); } }, 'Use the logo instead') : null)),
+      file);
+  }
+
+  /** Photos of the finished piece; any of them can be the cover. */
   function photosEditor() {
     const file = picker(null);
     const cover = coverPhoto(doc);
-    const box = h('div.field', h('span.field-label', 'Photos'),
-      h('span.hint', 'Pictures of the finished piece. The cover is chosen from these.'));
+    const box = h('div.field', h('span.field-label', 'Photos of the finished piece'),
+      h('span.hint', 'Optional. Tap a photo to make it the cover or remove it.'));
     box.append(h('div.photo-strip', picturesOf(doc).map((ph) => h('button.strip-photo', {
       type: 'button',
       onclick: (e) => menu(e.currentTarget, [
@@ -408,6 +433,7 @@ export async function editorScreen(root, id, freeText) {
       hooksEditor(),
       field('Source (book, link, person…)', textInput(p, 'source')),
       field('General notes', textArea(p, 'notes')),
+      coverEditor(),
       photosEditor(),
       pagesEditor(),
       instructions,

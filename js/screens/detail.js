@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, glossaryText, stepView } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, logoImg, glossaryText, stepView } from '../ui.js';
 import { Glossary } from '../glossary.js';
 import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, isPageOnly, sectionById, duplicateDoc } from '../model.js';
 import { go, back } from '../app.js';
@@ -44,12 +44,12 @@ export async function detailScreen(root, id) {
   }
 
   const content = h('main.content.detail');
-  // Pictures of the finished piece, cover first, shown whole.
+  // The cover (or the app logo when there is none), then the other pictures, shown whole.
   const cover = coverPhoto(doc);
   const pictures = picturesOf(doc);
-  if (cover) {
-    content.append(h('div.photo-stack', [cover, ...pictures.filter((ph) => ph !== cover)].map((ph) => fullPhoto(ph.fileName))));
-  }
+  content.append(h('div.photo-stack',
+    cover ? fullPhoto(cover.fileName) : h('div.logo-cover', logoImg()),
+    pictures.filter((ph) => ph !== cover).map((ph) => fullPhoto(ph.fileName))));
   content.append(
     h('h1.pattern-title', { dir: 'auto' }, p.title.trim() || 'Untitled pattern'),
     h('div.meta', [category, isPageOnly(doc) ? null : `${p.terminology} terms`].filter(Boolean).join('  ·  ')),

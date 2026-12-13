@@ -169,6 +169,11 @@ export async function photoUrl(fileName) {
   return url;
 }
 
+/** The app logo, shown as the cover of patterns that have no cover photo. */
+export function logoImg(cls = '') {
+  return h('img', { class: `logo-img ${cls}`.trim(), src: 'icons/icon-512.png', alt: '', decoding: 'async' });
+}
+
 /** A picture shown at its full width and natural shape, nothing cropped. */
 export function fullPhoto(fileName, cls = '') {
   const img = h('img', { class: `full-photo ${cls}`.trim(), alt: '', decoding: 'async' });

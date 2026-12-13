@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, storePickedImage, isFreshCameraPhoto } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, logoImg, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { tokens as searchTokens, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto, newDoc, newId } from '../model.js';
 import { go } from '../app.js';
@@ -118,7 +118,7 @@ export async function listScreen(root) {
       role: 'button', tabindex: 0,
       onclick: () => { if (el.dataset.swiped) return; state.scroll = window.scrollY; go(`#/p/${p.id}`); },
     },
-    cover ? photoImg(cover.fileName, 'thumb') : h('div.thumb.placeholder', icon('photo')),
+    cover ? photoImg(cover.fileName, 'thumb') : logoImg('thumb'),
     h('div.card-text',
       h('div.card-title', highlighted(title, toks)),
       meta ? h('div.card-meta', meta) : null,

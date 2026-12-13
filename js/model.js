@@ -100,7 +100,9 @@ export const picturesOf = (doc) => doc.photos.filter((ph) => !isPage(ph));
 export const isPageOnly = (doc) => doc.pattern.isFreeText && !doc.pattern.body.trim() && pagesOf(doc).length > 0;
 
 /** The cover is never a pattern page: the chosen picture, else the first one, else none. */
+/** The cover picture, or null when the app logo is shown instead (coverPhotoId 'logo'). */
 export function coverPhoto(doc) {
+  if (doc.pattern.coverPhotoId === 'logo') return null;
   const pics = picturesOf(doc);
   return pics.find((p) => p.id === doc.pattern.coverPhotoId) || pics[0] || null;
 }
