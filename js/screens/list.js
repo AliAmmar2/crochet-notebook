@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, highlighted, photoImg } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg } from '../ui.js';
 import { tokens as searchTokens, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto } from '../model.js';
 import { go } from '../app.js';
@@ -113,20 +113,37 @@ export async function listScreen(root) {
       await db.patchPattern(p.id, { isFavorite: p.isFavorite });
       render();
     }, p.isFavorite ? 'fav on' : 'fav');
-    return h('div.card.pattern-card', { role: 'button', tabindex: 0, onclick: () => { state.scroll = window.scrollY; go(`#/p/${p.id}`); } },
-      cover ? photoImg(cover.fileName, 'thumb') : h('div.thumb.placeholder', icon('photo')),
-      h('div.card-text',
-        h('div.card-title', highlighted(title, toks)),
-        meta ? h('div.card-meta', meta) : null,
-        tagLine ? h('div.card-tags', highlighted(tagLine, toks)) : null),
-      fav);
+    const el = h('div.card.pattern-card', {
+      role: 'button', tabindex: 0,
+      onclick: () => { if (el.dataset.swiped) return; state.scroll = window.scrollY; go(`#/p/${p.id}`); },
+    },
+    cover ? photoImg(cover.fileName, 'thumb') : h('div.thumb.placeholder', icon('photo')),
+    h('div.card-text',
+      h('div.card-title', highlighted(title, toks)),
+      meta ? h('div.card-meta', meta) : null,
+      tagLine ? h('div.card-tags', highlighted(tagLine, toks)) : null),
+    fav);
+    return swipeToReveal(el, () => trash(d));
+  }
+
+  async function trash(d) {
+    const p = d.pattern;
+    p.deletedAt = Date.now();
+    await db.patchPattern(p.id, { deletedAt: p.deletedAt });
+    render();
+    snackbar(`“${p.title.trim() || 'Untitled pattern'}” moved to Trash`, {
+      label: 'Undo',
+      onclick: async () => { p.deletedAt = null; await db.patchPattern(p.id, { deletedAt: null }); render(); },
+    });
   }
 
   function render() {
+    openCard = null;
     renderChips();
     const toks = searchTokens(state.query);
-    const list = sorted(patterns.filter((d) => accepts(d) && (!toks.length || patternMatches(d.pattern.title, d.tags, toks))), toks);
-    if (!patterns.length) {
+    const live = patterns.filter((d) => d.pattern.deletedAt == null);
+    const list = sorted(live.filter((d) => accepts(d) && (!toks.length || patternMatches(d.pattern.title, d.tags, toks))), toks);
+    if (!live.length) {
       fill(results, h('div.empty', 'No patterns yet.', h('br'), 'Tap “New pattern” to add one, or restore a backup from the ⋮ menu → Settings & backup.'));
     } else if (!list.length) {
       fill(results, h('div.empty', 'No patterns match.'));
@@ -152,6 +169,57 @@ export async function listScreen(root) {
   );
   render();
   if (state.scroll) requestAnimationFrame(() => window.scrollTo(0, state.scroll));
+}
+
+let openCard = null; // the card whose Delete button is showing; only one at a time
+
+/**
+ * Like WhatsApp: swiping a card to the left uncovers a Delete button; tapping it moves the
+ * pattern to the Trash. Swiping back, tapping the card or opening another card closes it.
+ */
+function swipeToReveal(card, onDelete) {
+  const REVEAL = 96;
+  const del = h('button.swipe-delete', {
+    type: 'button',
+    onclick: (e) => { e.stopPropagation(); close(); onDelete(); },
+  }, icon('trash'), h('span', 'Delete'));
+  const wrap = h('div.swipe-wrap', del, card);
+  let startX = 0; let startY = 0; let base = 0; let x = 0; let mode = null;
+  const set = (v, animate) => {
+    x = v;
+    card.style.transition = animate ? 'transform .2s ease-out' : 'none';
+    card.style.transform = v ? `translateX(${v}px)` : '';
+    del.style.visibility = v ? 'visible' : 'hidden';
+  };
+  const close = () => { set(0, true); if (openCard === api) openCard = null; };
+  const open = () => { if (openCard && openCard !== api) openCard.close(); set(-REVEAL, true); openCard = api; };
+  const api = { close };
+  set(0, false);
+  card.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    startX = e.touches[0].clientX; startY = e.touches[0].clientY; base = x; mode = null;
+  }, { passive: true });
+  card.addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    const mx = t.clientX - startX; const my = t.clientY - startY;
+    if (!mode && (Math.abs(mx) > 8 || Math.abs(my) > 8)) mode = Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
+    if (mode !== 'x') return;
+    e.preventDefault();
+    if (openCard && openCard !== api) openCard.close();
+    set(Math.max(-REVEAL * 1.3, Math.min(0, base + mx)), false);
+  }, { passive: false });
+  const end = () => {
+    if (mode !== 'x') return;
+    card.dataset.swiped = '1'; // the tap that ends a swipe doesn't open the pattern
+    setTimeout(() => delete card.dataset.swiped, 400);
+    if (x < -REVEAL / 2) open(); else close();
+    mode = null;
+  };
+  card.addEventListener('touchend', end);
+  card.addEventListener('touchcancel', end);
+  // A tap on an open card just closes it.
+  card.addEventListener('click', (e) => { if (x) { e.stopImmediatePropagation(); close(); } }, true);
+  return wrap;
 }
 
 async function newPattern() {
