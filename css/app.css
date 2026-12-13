@@ -267,6 +267,9 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .kind-options { display: flex; flex-direction: column; gap: 10px; }
 .kind-option { text-align: start; border: 1px solid var(--outline-variant); background: var(--lowest); border-radius: 14px; padding: 14px; }
 .kind-option:active { border-color: var(--primary); }
+label.kind-option { display: block; cursor: pointer; }
+.read-progress { width: 100%; accent-color: var(--primary); }
+.import-note { color: var(--primary); font-weight: 500; }
 .kind-title { font-weight: 600; font-size: 18px; }
 .kind-text { color: var(--on-variant); font-size: 15px; margin-top: 2px; }
 .form { display: flex; flex-direction: column; gap: 12px; }

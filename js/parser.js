@@ -6,8 +6,12 @@
 
 const bullet = /^(?:[-*•·]\s+)/;
 const RANGE = '\\d+(?:\\s*(?:-|–|—|to)\\s*\\d+)?';
-const wordLabel = new RegExp(`^((?:rounds?|rnds?|rds?|rows?|r)\\.?\\s*${RANGE})\\s*[:.)\\-–—]?\\s*`, 'i');
-const wordLabelWhole = new RegExp(`^((?:rounds?|rnds?|rds?|rows?|r)\\.?\\s*${RANGE})\\s*[:.)\\-–—]?\\s*$`, 'i');
+// Row words in English and Arabic: "Rnd", "Row", "R", and "لفة" / "صف" / "ل" (round, row).
+const WORD = '(?:rounds?|rnds?|rds?|rows?|r|اللفة|لفة|الصف|صف|ل)';
+// "R4-R6" and "ل3-ل4" repeat the word after the dash.
+const WORD_RANGE = `\\d+(?:\\s*(?:-|–|—|to|إلى|الى)\\s*(?:${WORD}\\.?\\s*)?\\d+)?`;
+const wordLabel = new RegExp(`^(${WORD}\\.?\\s*${WORD_RANGE})\\s*[:.)\\-–—]?\\s*`, 'i');
+const wordLabelWhole = new RegExp(`^(${WORD}\\.?\\s*${WORD_RANGE})\\s*[:.)\\-–—]?\\s*$`, 'i');
 const numberLabel = new RegExp(`^(${RANGE})\\s*[.):]\\s*`);
 const numberLabelWhole = new RegExp(`^(${RANGE})\\s*[.):]\\s*$`);
 const trailingCount = new RegExp(
@@ -44,7 +48,10 @@ export function parseHeader(line) {
 }
 
 function normalizeLabel(label) {
-  const compact = label.trim().replace(/\s+to\s+/gi, '-').replace(/\s*[-–—]\s*/g, '-');
+  const compact = label.trim()
+    .replace(/\s+(?:to|إلى|الى)\s+/gi, '-')
+    .replace(/\s*[-–—]\s*/g, '-')
+    .replace(/-(?:rounds?|rnds?|rds?|rows?|r|اللفة|لفة|الصف|صف|ل)\.?\s*(?=\d)/i, '-'); // "R4-R6" → "R4-6
   const m = /^([A-Za-z]+)\.?\s*(.*)$/.exec(compact);
   if (!m) return compact;
   const word = m[1][0].toUpperCase() + m[1].slice(1);

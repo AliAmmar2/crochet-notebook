@@ -1,7 +1,10 @@
 // Keeps the app's own files on the device so it opens without internet.
 // Change VERSION whenever any file changes, so phones pick up the new version.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `crochet-${VERSION}`;
+// The screenshot reader is big and rarely changes, so it lives in its own cache that survives
+// app updates; it is only filled the first time someone imports screenshots.
+const READER_CACHE = 'reader-tesseract-7';
 const FILES = [
   './',
   './index.html',
@@ -16,6 +19,7 @@ const FILES = [
   './js/db.js',
   './js/glossary.js',
   './js/model.js',
+  './js/ocr.js',
   './js/parser.js',
   './js/search.js',
   './js/ui.js',
@@ -34,7 +38,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('crochet-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('crochet-') && k !== CACHE) || (k.startsWith('reader-') && k !== READER_CACHE)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -42,6 +46,16 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (new URL(req.url).pathname.includes('/vendor/')) {
+    event.respondWith(caches.open(READER_CACHE).then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req)),
   );

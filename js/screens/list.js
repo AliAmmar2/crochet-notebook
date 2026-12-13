@@ -1,5 +1,6 @@
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg } from '../ui.js';
+import { setPendingImport } from './editor.js';
 import { tokens as searchTokens, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto } from '../model.js';
 import { go } from '../app.js';
@@ -225,13 +226,43 @@ function swipeToReveal(card, onDelete) {
 async function newPattern() {
   const choice = await dialog({
     title: 'New pattern',
-    body: (finish) => h('div.kind-options',
-      h('button.kind-option', { type: 'button', onclick: () => finish('free') },
-        h('div.kind-title', 'Free text'), h('div.kind-text', 'Write it any way you like, in one block. Arabic or English.')),
-      h('button.kind-option', { type: 'button', onclick: () => finish('steps') },
-        h('div.kind-title', 'Parts & steps'), h('div.kind-text', 'Rounds and rows you can tick off one by one, split into parts like Head or Arms.')),
-      h('p.hint', 'You can switch later from ⋮ in the editor.')),
+    body: (finish) => {
+      // A real <label> around the file picker, so the tap itself opens the photo picker (iPhone needs that).
+      const picker = h('input', {
+        type: 'file', accept: 'image/*', multiple: true, hidden: true,
+        onchange: () => { if (picker.files.length) finish({ screenshots: [...picker.files] }); },
+      });
+      return h('div.kind-options',
+        h('button.kind-option', { type: 'button', onclick: () => finish('free') },
+          h('div.kind-title', 'Free text'), h('div.kind-text', 'Write it any way you like, in one block. Arabic or English.')),
+        h('button.kind-option', { type: 'button', onclick: () => finish('steps') },
+          h('div.kind-title', 'Parts & steps'), h('div.kind-text', 'Rounds and rows you can tick off one by one, split into parts like Head or Arms.')),
+        h('label.kind-option', picker,
+          h('div.kind-title', 'From screenshots'), h('div.kind-text', 'Pick one or more screenshots (Instagram, YouTube, a website…). The text is read on your phone and turned into steps you can check.')),
+        h('p.hint', 'You can switch later from ⋮ in the editor.'));
+    },
     buttons: [{ label: 'Cancel', value: null }],
   });
+  if (choice?.screenshots) { importScreenshots(choice.screenshots); return; }
   if (choice) go(`#/new/${choice}`);
+}
+
+async function importScreenshots(files) {
+  const status = h('p.hint', 'Getting ready…');
+  const bar = h('progress.read-progress', { max: 1, value: 0 });
+  let finishDialog;
+  const closed = dialog({
+    title: files.length > 1 ? `Reading ${files.length} pictures` : 'Reading the picture',
+    body: (finish) => { finishDialog = finish; return h('div', status, bar); },
+    buttons: [{ label: 'Cancel', value: 'cancel' }],
+  });
+  const ocr = await import('../ocr.js');
+  ocr.readScreenshots(files, (text, fraction) => { status.textContent = text; bar.value = fraction; })
+    .then((text) => finishDialog({ text }), (error) => finishDialog({ error }));
+  const r = await closed;
+  if (!r || r === 'cancel') { ocr.cancelReading(); return; }
+  if (r.error) { snackbar(r.error.message || "Couldn't read those pictures."); return; }
+  if (!r.text.trim()) { snackbar('No text found in those pictures.'); return; }
+  setPendingImport({ text: r.text, files });
+  go('#/new/steps');
 }

@@ -148,6 +148,15 @@ export async function settingsScreen(root) {
         buttons: [{ label: 'Cancel', value: null }, { label: 'Replace all', value: 'replace', danger: true }, { label: 'Merge', value: 'merge', primary: true }],
       });
       if (!mode) return;
+      if (mode === 'replace') {
+        const count = (await db.allPatterns()).filter((d) => d.pattern.deletedAt == null).length;
+        const sure = await confirm(
+          'Delete everything first?',
+          `This deletes the ${count} pattern${count === 1 ? '' : 's'} in this app, with all photos and progress, and loads only what is in the backup. It can't be undone. To keep your patterns and just add the backup's, choose Merge instead.`,
+          'Delete and replace', true,
+        );
+        if (!sure) return;
+      }
       busy('Working…');
       try {
         const files = await readZip(await f.arrayBuffer());

@@ -9,6 +9,10 @@ import { back, setLeaveGuard } from '../app.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
+// Text read from screenshots, waiting for the next new pattern to open: { text, files }.
+let pendingImport = null;
+export function setPendingImport(v) { pendingImport = v; }
+
 /** id: an existing pattern's id, or null for a new one (freeText says which kind). */
 export async function editorScreen(root, id, freeText) {
   let doc = id ? await db.getPattern(id) : newDoc(Date.now(), freeText);
@@ -353,10 +357,11 @@ export async function editorScreen(root, id, freeText) {
     snackbar('Part deleted', { label: 'Undo', onclick: () => { doc = before; changed(); render(); } });
   }
 
-  async function pasteLines(targetSectionId) {
+  async function pasteLines(targetSectionId, initialText = '', fromScreenshots = false) {
     const preview = h('div.paste-preview');
     const area = h('textarea.paste-area', {
       rows: 8, dir: 'auto', placeholder: 'R1: 6 sc in MR (6)\nR2: inc x6 (12)\n…',
+      value: initialText,
       oninput: () => showPreview(),
     });
     function showPreview() {
@@ -368,20 +373,37 @@ export async function editorScreen(root, id, freeText) {
           : h('div.muted', '(no steps)'))));
     }
     const body = h('div',
+      fromScreenshots ? h('p.hint.import-note', 'This is the text read from your pictures. Fix any wrong words, and delete names, likes and anything that isn’t part of the pattern.') : null,
       h('p.hint', 'One step per line. A line ending in “:” (like “Head:” or “Arms x2:”) starts a new part. “R1”, “Rnd 5:” or “1.” at the start becomes the label; “(18)” or “= 18” at the end becomes the stitch count.'),
       area, preview);
+    if (initialText) showPreview();
     const ok = await dialog({
-      title: 'Paste or type many lines',
+      title: fromScreenshots ? 'Check the text' : 'Paste or type many lines',
       body,
-      buttons: [{ label: 'Cancel', value: false }, { label: 'Add', value: true, primary: true }],
-      onOpen: () => area.focus(),
+      buttons: [{ label: 'Cancel', value: false }, { label: fromScreenshots ? 'Create' : 'Add', value: true, primary: true }],
+      onOpen: () => { if (!fromScreenshots) area.focus(); },
     });
-    if (!ok) return;
+    if (!ok) return false;
     const parsed = parse(area.value);
-    if (!parsed.length) return;
+    if (!parsed.length) return false;
     doc = insertParsed(doc, targetSectionId, parsed);
     changed();
     render();
+    return true;
+  }
+
+  /** A new pattern from screenshots: check the text, then keep the pictures with the pattern. */
+  async function finishImport({ text, files }) {
+    if (!(await pasteLines(null, text, true))) return;
+    for (const f of files) {
+      try {
+        const fileName = await storePickedImage(f);
+        doc.photos.push({ id: newId(), patternId: doc.pattern.id, fileName, caption: '', position: 0, createdAt: Date.now() });
+      } catch { /* the steps matter more than the picture */ }
+    }
+    changed();
+    render();
+    snackbar('Pattern created. Add a title, and fix anything that was misread.');
   }
 
   // ---------- Layout ----------
@@ -426,6 +448,11 @@ export async function editorScreen(root, id, freeText) {
   );
   root.querySelector('.topbar .icon-btn').setAttribute('aria-label', 'Done');
   render();
+  if (!id && !freeText && pendingImport) {
+    const imp = pendingImport;
+    pendingImport = null;
+    finishImport(imp);
+  }
   if (!id) main.querySelector('.title-input')?.focus();
 }
 
