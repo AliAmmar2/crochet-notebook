@@ -393,5 +393,4 @@ body.no-scroll { overflow: hidden; }
 .scanner-modes { display: flex; justify-content: center; background: #2a1f16; border-radius: 22px; padding: 3px; align-self: center; }
 .scanner-modes button { border: 0; background: none; color: #f3e1d0; font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 19px; }
 .scanner-modes button.on { background: #ffb68a; color: #361300; font-weight: 600; }
-.page-add { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 label.text-btn { cursor: pointer; }

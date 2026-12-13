@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, storePickedImage } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { tokens as searchTokens, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto, newDoc, newId } from '../model.js';
 import { go } from '../app.js';
@@ -226,23 +226,22 @@ async function newPattern() {
     title: 'New pattern',
     body: (finish) => {
       // A real <label> around the file picker, so the tap itself opens the photo picker (iPhone needs that).
+      // The iPhone then offers Photo Library, Take Photo or Choose File: a photo taken with the
+      // camera goes to the scanner, pictures from the library are kept as they are.
       const picker = h('input', {
         type: 'file', accept: 'image/*', multiple: true, hidden: true,
-        onchange: () => { if (picker.files.length) finish({ pages: [...picker.files] }); },
-      });
-      const camera = h('input', {
-        type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
-        onchange: () => { if (camera.files.length) finish({ scan: camera.files[0] }); },
+        onchange: () => {
+          const files = [...picker.files];
+          if (!files.length) return;
+          finish(isFreshCameraPhoto(files) ? { scan: files[0] } : { pages: files });
+        },
       });
       return h('div.kind-options',
-        h('label.kind-option', camera,
-          h('div.kind-title', 'Scan with the camera'),
-          h('div.kind-text', 'Take photos of paper pages. Each one is straightened and cleaned up, like a scanner.')),
-        h('button.kind-option', { type: 'button', onclick: () => finish('free') },
-          h('div.kind-title', 'Write it'), h('div.kind-text', 'Type or paste the pattern, in Arabic or English.')),
         h('label.kind-option', picker,
-          h('div.kind-title', 'From screenshots or photos'),
-          h('div.kind-text', 'Pick the pages of the pattern (Instagram, YouTube, a book…). They are kept full size as the pattern.')));
+          h('div.kind-title', 'Photos or screenshots'),
+          h('div.kind-text', 'Take Photo of a paper page and it’s straightened and cleaned up like a scanner. Pictures from your library (Instagram, YouTube…) are kept as they are.')),
+        h('button.kind-option', { type: 'button', onclick: () => finish('free') },
+          h('div.kind-title', 'Write it'), h('div.kind-text', 'Type or paste the pattern, in Arabic or English.')));
     },
     buttons: [{ label: 'Cancel', value: null }],
   });

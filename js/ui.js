@@ -207,6 +207,17 @@ export async function storePickedImage(file) {
   return name;
 }
 
+/**
+ * True when the picked pictures are a photo just taken with the camera (Take Photo in the
+ * iPhone's picker): a single JPEG made in the last two minutes. Screenshots are PNG, and
+ * pictures from the library are older, so those are kept as they are.
+ */
+export function isFreshCameraPhoto(files) {
+  if (files.length !== 1) return false;
+  const f = files[0];
+  return /^image\/jpe?g$/.test(f.type) && Date.now() - (f.lastModified || 0) < 2 * 60 * 1000;
+}
+
 export async function loadImage(file) {
   if (window.createImageBitmap) {
     try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* fall back */ }

@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, autoGrow, debounce, storePickedImage } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { parse } from '../parser.js';
 import {
   newDoc, newSection, newStep, newId, isBlank, formatHook, linkTargets, sectionById,
@@ -129,7 +129,18 @@ export async function editorScreen(root, id, freeText) {
   function picker(kind) {
     const file = h('input', {
       type: 'file', accept: 'image/*', multiple: true, hidden: true,
-      onchange: () => { const files = [...file.files]; file.value = ''; addPictures(files, kind); },
+      onchange: async () => {
+        const files = [...file.files];
+        file.value = '';
+        // A page just taken with the camera goes through the scanner first.
+        if (kind === 'page' && isFreshCameraPhoto(files)) {
+          const { scanPages } = await import('../scan.js');
+          const pages = await scanPages(files[0], { camera: true });
+          if (pages.length) addPictures(pages, 'page');
+          return;
+        }
+        addPictures(files, kind);
+      },
     });
     return file;
   }
@@ -168,7 +179,7 @@ export async function editorScreen(root, id, freeText) {
       changed(); render();
     };
     const box = h('div.field', h('span.field-label', 'Pattern pages'),
-      h('span.hint', 'Screenshots or photos of the pattern. They are shown full size, in this order.'));
+      h('span.hint', 'Screenshots or photos of the pattern, shown full size in this order. Choose Take Photo for a paper page and it’s scanned.'));
     if (pages.length) {
       box.append(h('div.page-thumbs', pages.map((ph, i) => h('button.page-thumb', {
         type: 'button',
@@ -180,19 +191,7 @@ export async function editorScreen(root, id, freeText) {
         ]),
       }, photoImg(ph.fileName), h('span.page-no', String(i + 1))))));
     }
-    const camera = h('input', {
-      type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
-      onchange: async () => {
-        const f = camera.files[0]; camera.value = '';
-        if (!f) return;
-        const { scanPages } = await import('../scan.js');
-        const pages = await scanPages(f, { camera: true });
-        if (pages.length) addPictures(pages, 'page');
-      },
-    });
-    box.append(h('div.page-add',
-      file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add pages'),
-      h('label.text-btn', camera, icon('camera', 'small'), ' Scan a page')));
+    box.append(file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add pages'));
     return box;
   }
 
