@@ -1,6 +1,6 @@
 // Keeps the app's own files on the device so it opens without internet.
 // Change VERSION whenever any file changes, so phones pick up the new version.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `crochet-${VERSION}`;
 // The screenshot reader is big and rarely changes, so it lives in its own cache that survives
 // app updates; it is only filled the first time someone imports screenshots.
@@ -32,7 +32,10 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own short-term cache, so an update never mixes in old files.
+  event.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

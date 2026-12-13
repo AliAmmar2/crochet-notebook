@@ -75,7 +75,26 @@ async function start() {
   history.replaceState({ depth: 0 }, '', location.hash || '#/');
   await route();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    const hadVersion = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // A home-screen app on iPhone is often resumed rather than restarted, so look for a new
+      // version whenever the app comes back to the front, not only when it starts.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+    // A new version has taken over: switch to it now instead of on the next start.
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadVersion || reloading) return; // the very first install needs no reload
+      reloading = true;
+      if (/^#\/(?:edit|new)\//.test(location.hash)) {
+        // Don't reload in the middle of editing; offer it instead.
+        import('./ui.js').then(({ snackbar }) => snackbar('A new version of the app is ready.', { label: 'Reload', onclick: () => location.reload() }));
+      } else {
+        location.reload();
+      }
+    });
   }
 }
 
