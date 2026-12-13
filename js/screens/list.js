@@ -230,7 +230,14 @@ async function newPattern() {
         type: 'file', accept: 'image/*', multiple: true, hidden: true,
         onchange: () => { if (picker.files.length) finish({ pages: [...picker.files] }); },
       });
+      const camera = h('input', {
+        type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
+        onchange: () => { if (camera.files.length) finish({ scan: camera.files[0] }); },
+      });
       return h('div.kind-options',
+        h('label.kind-option', camera,
+          h('div.kind-title', 'Scan with the camera'),
+          h('div.kind-text', 'Take photos of paper pages. Each one is straightened and cleaned up, like a scanner.')),
         h('button.kind-option', { type: 'button', onclick: () => finish('free') },
           h('div.kind-title', 'Write it'), h('div.kind-text', 'Type or paste the pattern, in Arabic or English.')),
         h('label.kind-option', picker,
@@ -240,6 +247,12 @@ async function newPattern() {
     buttons: [{ label: 'Cancel', value: null }],
   });
   if (choice?.pages) { await patternFromPages(choice.pages); return; }
+  if (choice?.scan) {
+    const { scanPages } = await import('../scan.js');
+    const pages = await scanPages(choice.scan, { camera: true });
+    if (pages.length) await patternFromPages(pages);
+    return;
+  }
   if (choice) go(`#/new/${choice}`);
 }
 

@@ -175,12 +175,37 @@ export async function editorScreen(root, id, freeText) {
         onclick: (e) => menu(e.currentTarget, [
           i > 0 ? { label: 'Move earlier', onclick: () => movePage(ph, -1) } : null,
           i < pages.length - 1 ? { label: 'Move later', onclick: () => movePage(ph, 1) } : null,
+          { label: 'Straighten & clean…', onclick: () => rescan(ph) },
           { label: 'Remove page', danger: true, onclick: () => { doc.photos = doc.photos.filter((x) => x !== ph); changed(); render(); } },
         ]),
       }, photoImg(ph.fileName), h('span.page-no', String(i + 1))))));
     }
-    box.append(file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add pages'));
+    const camera = h('input', {
+      type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
+      onchange: async () => {
+        const f = camera.files[0]; camera.value = '';
+        if (!f) return;
+        const { scanPages } = await import('../scan.js');
+        const pages = await scanPages(f, { camera: true });
+        if (pages.length) addPictures(pages, 'page');
+      },
+    });
+    box.append(h('div.page-add',
+      file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add pages'),
+      h('label.text-btn', camera, icon('camera', 'small'), ' Scan a page')));
     return box;
+  }
+
+  /** Runs the scanner on a page already in the pattern and puts the result in its place. */
+  async function rescan(ph) {
+    const blob = await db.getPhoto(ph.fileName);
+    if (!blob) { snackbar("Couldn't open that page."); return; }
+    const { scanPages } = await import('../scan.js');
+    const [page] = await scanPages(blob, { fullFrame: true });
+    if (!page) return;
+    ph.fileName = await storePickedImage(page);
+    changed();
+    render();
   }
 
   function stepEditor(s, st, index) {
