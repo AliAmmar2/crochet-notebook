@@ -1,8 +1,7 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg } from '../ui.js';
-import { setPendingImport } from './editor.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, storePickedImage } from '../ui.js';
 import { tokens as searchTokens, patternMatches, matches } from '../search.js';
-import { formatHook, YARN_WEIGHTS, coverPhoto } from '../model.js';
+import { formatHook, YARN_WEIGHTS, coverPhoto, newDoc, newId } from '../model.js';
 import { go } from '../app.js';
 
 const SORTS = [
@@ -154,7 +153,6 @@ export async function listScreen(root) {
   }
 
   const more = iconButton('more', 'More', (e) => menu(e.currentTarget, [
-    { label: 'Abbreviations', onclick: () => go('#/abbreviations') },
     { label: 'Trash', onclick: () => go('#/trash') },
     { label: 'How to add a pattern', onclick: () => go('#/help') },
     { label: 'Settings & backup', onclick: () => go('#/settings') },
@@ -230,39 +228,45 @@ async function newPattern() {
       // A real <label> around the file picker, so the tap itself opens the photo picker (iPhone needs that).
       const picker = h('input', {
         type: 'file', accept: 'image/*', multiple: true, hidden: true,
-        onchange: () => { if (picker.files.length) finish({ screenshots: [...picker.files] }); },
+        onchange: () => { if (picker.files.length) finish({ pages: [...picker.files] }); },
       });
       return h('div.kind-options',
         h('button.kind-option', { type: 'button', onclick: () => finish('free') },
-          h('div.kind-title', 'Free text'), h('div.kind-text', 'Write it any way you like, in one block. Arabic or English.')),
-        h('button.kind-option', { type: 'button', onclick: () => finish('steps') },
-          h('div.kind-title', 'Parts & steps'), h('div.kind-text', 'Rounds and rows you can tick off one by one, split into parts like Head or Arms.')),
+          h('div.kind-title', 'Write it'), h('div.kind-text', 'Type or paste the pattern, in Arabic or English.')),
         h('label.kind-option', picker,
-          h('div.kind-title', 'From screenshots'), h('div.kind-text', 'Pick one or more screenshots of a pattern written in English (Instagram, YouTube, a website…). The text is read on your phone and turned into steps you can check.')),
-        h('p.hint', 'You can switch later from ⋮ in the editor.'));
+          h('div.kind-title', 'From screenshots or photos'),
+          h('div.kind-text', 'Pick the pages of the pattern (Instagram, YouTube, a book…). They are kept full size as the pattern.')));
     },
     buttons: [{ label: 'Cancel', value: null }],
   });
-  if (choice?.screenshots) { importScreenshots(choice.screenshots); return; }
+  if (choice?.pages) { await patternFromPages(choice.pages); return; }
   if (choice) go(`#/new/${choice}`);
 }
 
-async function importScreenshots(files) {
-  const status = h('p.hint', 'Getting ready…');
-  const bar = h('progress.read-progress', { max: 1, value: 0 });
-  let finishDialog;
-  const closed = dialog({
-    title: files.length > 1 ? `Reading ${files.length} pictures` : 'Reading the picture',
-    body: (finish) => { finishDialog = finish; return h('div', status, bar); },
-    buttons: [{ label: 'Cancel', value: 'cancel' }],
+/** A new pattern made of its pages: asks for a title, keeps the pictures, opens it. */
+async function patternFromPages(files) {
+  const input = h('input', { type: 'text', dir: 'auto', placeholder: 'e.g. Bunny Amigurumi', 'aria-label': 'Title' });
+  const ok = await dialog({
+    title: files.length > 1 ? `Name this pattern (${files.length} pages)` : 'Name this pattern',
+    body: input,
+    buttons: [{ label: 'Cancel', value: false }, { label: 'Create', value: true, primary: true }],
+    onOpen: () => input.focus(),
   });
-  const ocr = await import('../ocr.js');
-  ocr.readScreenshots(files, (text, fraction) => { status.textContent = text; bar.value = fraction; })
-    .then((text) => finishDialog({ text }), (error) => finishDialog({ error }));
-  const r = await closed;
-  if (!r || r === 'cancel') { ocr.cancelReading(); return; }
-  if (r.error) { snackbar(r.error.message || "Couldn't read those pictures."); return; }
-  if (!r.text.trim()) { snackbar('No text found in those pictures.'); return; }
-  setPendingImport({ text: r.text, files });
-  go('#/new/steps');
+  if (!ok) return;
+  const doc = newDoc(Date.now(), true);
+  doc.pattern.title = input.value.trim();
+  let failed = 0;
+  for (const f of files) {
+    try {
+      const fileName = await storePickedImage(f);
+      doc.photos.push({ id: newId(), patternId: doc.pattern.id, fileName, caption: '', position: doc.photos.length, createdAt: Date.now(), kind: 'page' });
+    } catch {
+      failed++;
+    }
+  }
+  if (!doc.photos.length) { snackbar("Couldn't read those pictures."); return; }
+  await db.savePattern(doc);
+  go(`#/p/${doc.pattern.id}`);
+  if (failed) snackbar(`${failed} picture${failed === 1 ? '' : 's'} couldn't be read.`);
 }
+

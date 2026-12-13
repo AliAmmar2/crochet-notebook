@@ -193,7 +193,6 @@ export async function settingsScreen(root) {
       settingsScreen(root);
     }))));
 
-  const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   let usage = '';
   try {
     const est = await navigator.storage?.estimate?.();
@@ -221,9 +220,6 @@ export async function settingsScreen(root) {
             if (name) { await db.saveCategory({ id: newId(), name, sortOrder: cats.length }); settingsScreen(root); }
           },
         }, icon('plus', 'small'), ' Add category')),
-      installed ? null : h('section.info-card',
-        h('h3', 'Add to Home Screen'),
-        h('p', 'On iPhone, open this page in Safari, tap the Share button, then “Add to Home Screen”. It then opens like an app, works offline, and keeps your patterns safe from Safari’s clean-up of unused websites.')),
       h('section.info-card',
         h('h3', 'About'),
         h('p.hint', 'Crochet Notebook, web version. Nothing you write is sent anywhere.'))),

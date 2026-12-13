@@ -2,16 +2,12 @@ import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, autoGrow, debounce, storePickedImage } from '../ui.js';
 import { parse } from '../parser.js';
 import {
-  newDoc, newSection, newStep, newId, isBlank, formatHook, YARN_WEIGHTS, linkTargets, sectionById,
-  removeSection, insertParsed, toFreeText, toStructured,
+  newDoc, newSection, newStep, newId, isBlank, formatHook, linkTargets, sectionById,
+  removeSection, insertParsed, toFreeText, pagesOf, picturesOf, coverPhoto,
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
-
-// Text read from screenshots, waiting for the next new pattern to open: { text, files }.
-let pendingImport = null;
-export function setPendingImport(v) { pendingImport = v; }
 
 /** id: an existing pattern's id, or null for a new one (freeText says which kind). */
 export async function editorScreen(root, id, freeText) {
@@ -19,8 +15,6 @@ export async function editorScreen(root, id, freeText) {
   if (!doc) { back(); return; }
   let everSaved = !!id;
   let cats = await db.categories();
-  const allDocs = await db.allPatterns();
-  const knownTags = [...new Map(allDocs.flatMap((d) => d.tags).map((t) => [t.toLowerCase(), t])).values()];
 
   const save = debounce(async () => {
     if (!everSaved && isBlank(doc)) return;
@@ -34,20 +28,18 @@ export async function editorScreen(root, id, freeText) {
   const main = h('main.content.editor');
   const openNotes = new Set(); // steps and parts whose empty note field is shown
   const title = () => (id ? 'Edit pattern' : 'New pattern');
+  // New patterns are always free text; older "parts & steps" ones can still be turned into text.
   const more = iconButton('more', 'More', (e) => menu(e.currentTarget, [
-    { label: doc.pattern.isFreeText ? 'Convert to parts & steps…' : 'Convert to free text…', onclick: convert },
+    { label: 'Convert to free text…', onclick: convert },
   ]));
 
   async function convert() {
-    const toFree = !doc.pattern.isFreeText;
     const ok = await confirm(
-      toFree ? 'Convert to free text?' : 'Convert to parts & steps?',
-      toFree
-        ? 'All parts and steps are joined into one block of text. Ticks in work mode are cleared.'
-        : 'Each line becomes a step, and lines ending in “:” start a new part. Ticks in work mode are cleared.',
+      'Convert to free text?',
+      'All parts and steps are joined into one block of text. Ticks in work mode are cleared.',
       'Convert');
     if (!ok) return;
-    doc = toFree ? toFreeText(doc) : toStructured(doc);
+    doc = toFreeText(doc);
     if (everSaved) await db.resetProgress(doc.pattern.id);
     changed();
     render();
@@ -99,37 +91,6 @@ export async function editorScreen(root, id, freeText) {
     return h('div.field', h('span.field-label', 'Stitch names'), h('div.segmented', btn('US'), btn('UK')));
   }
 
-  function tagsEditor() {
-    const box = h('div.field', h('span.field-label', 'Tags'));
-    const chips = h('div.chip-row', doc.tags.map((t) => h('button.chip.active', {
-      type: 'button',
-      onclick: () => { doc.tags = doc.tags.filter((x) => x !== t); changed(); render(); },
-    }, `#${t} `, icon('close', 'small'))));
-    const suggest = h('div.chip-row.suggest');
-    const add = (t) => {
-      const tag = t.trim().replace(/^#/, '');
-      if (tag && !doc.tags.some((x) => x.toLowerCase() === tag.toLowerCase())) {
-        doc.tags = [...doc.tags, tag].sort((a, b) => a.localeCompare(b));
-        changed();
-      }
-      render();
-      main.querySelector('.tag-input')?.focus();
-    };
-    const input = h('input.tag-input', {
-      type: 'text', placeholder: 'Add a tag, e.g. winter', dir: 'auto', enterkeyhint: 'done',
-      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input.value); } },
-      oninput: () => {
-        const q = input.value.trim().toLowerCase();
-        if (input.value.includes(',')) { add(input.value.replace(',', '')); return; }
-        fill(suggest, ...(q ? knownTags.filter((t) => t.toLowerCase().startsWith(q) && !doc.tags.includes(t)).slice(0, 8) : [])
-          .map((t) => h('button.chip', { type: 'button', onclick: () => add(t) }, t)));
-      },
-      onblur: () => { if (input.value.trim()) setTimeout(() => { if (document.activeElement?.closest('.suggest')) return; add(input.value); }, 150); },
-    });
-    box.append(chips, input, suggest);
-    return box;
-  }
-
   function hooksEditor() {
     const add = (mm) => {
       if (!(mm > 0 && mm <= 30)) return;
@@ -151,77 +112,76 @@ export async function editorScreen(root, id, freeText) {
       other);
   }
 
-  function yarnsEditor() {
-    const box = h('div.field', h('span.field-label', 'Yarn'));
-    for (const y of doc.yarns) {
-      box.append(h('div.yarn',
-        h('div.row2', field('Brand / name', textInput(y, 'brand')),
-          field('Weight', h('select', { onchange: (e) => { y.weight = e.target.value || null; changed(); } },
-            h('option', { value: '' }, 'Not set'),
-            YARN_WEIGHTS.map(([k, label]) => h('option', { value: k, selected: y.weight === k }, label))))),
-        h('div.row2', field('Colour', textInput(y, 'color')), field('Amount', textInput(y, 'amount'))),
-        h('button.text-btn.danger', { type: 'button', onclick: () => { doc.yarns = doc.yarns.filter((x) => x !== y); changed(); render(); } }, 'Remove yarn')));
+  /** Adds picked pictures to the pattern; kind 'page' marks pages of the pattern itself. */
+  async function addPictures(files, kind) {
+    for (const f of files) {
+      try {
+        const fileName = await storePickedImage(f);
+        doc.photos.push({ id: newId(), patternId: doc.pattern.id, fileName, caption: '', position: 0, createdAt: Date.now(), ...(kind ? { kind } : {}) });
+      } catch {
+        snackbar("Couldn't read that picture.");
+      }
     }
-    box.append(h('button.text-btn', {
-      type: 'button',
-      onclick: () => { doc.yarns.push({ id: newId(), patternId: doc.pattern.id, brand: '', weight: null, color: '', amount: '', position: 0 }); changed(); render(); },
-    }, icon('plus', 'small'), ' Add yarn'));
-    return box;
+    changed();
+    render();
   }
 
-  function photosEditor() {
+  function picker(kind) {
     const file = h('input', {
       type: 'file', accept: 'image/*', multiple: true, hidden: true,
-      onchange: async () => {
-        const files = [...file.files];
-        file.value = '';
-        for (const f of files) {
-          try {
-            const fileName = await storePickedImage(f);
-            doc.photos.push({ id: newId(), patternId: doc.pattern.id, fileName, caption: '', position: 0, createdAt: Date.now() });
-          } catch {
-            snackbar("Couldn't read that picture.");
-          }
-        }
-        changed();
-        render();
-      },
+      onchange: () => { const files = [...file.files]; file.value = ''; addPictures(files, kind); },
     });
-    const box = h('div.field', h('span.field-label', 'Photos'));
-    box.append(h('div.photo-strip', doc.photos.map((ph) => {
-      const isCover = (doc.pattern.coverPhotoId || doc.photos[0]?.id) === ph.id;
-      const btn = h('button.strip-photo', {
+    return file;
+  }
+
+  /** Photos of the finished piece; one of them is the cover. */
+  function photosEditor() {
+    const file = picker(null);
+    const cover = coverPhoto(doc);
+    const box = h('div.field', h('span.field-label', 'Photos'),
+      h('span.hint', 'Pictures of the finished piece. The cover is chosen from these.'));
+    box.append(h('div.photo-strip', picturesOf(doc).map((ph) => h('button.strip-photo', {
+      type: 'button',
+      onclick: (e) => menu(e.currentTarget, [
+        { label: 'Use as cover', onclick: () => { doc.pattern.coverPhotoId = ph.id; changed(); render(); } },
+        { label: 'Remove', danger: true, onclick: () => {
+          doc.photos = doc.photos.filter((x) => x !== ph);
+          if (doc.pattern.coverPhotoId === ph.id) doc.pattern.coverPhotoId = null;
+          changed(); render();
+        } },
+      ]),
+    }, photoImg(ph.fileName), ph === cover ? h('span.cover-badge', 'Cover') : null))),
+    file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add photos'));
+    return box;
+  }
+
+  /** Screenshots or photos of the pattern itself, shown full size in order. */
+  function pagesEditor() {
+    const file = picker('page');
+    const pages = pagesOf(doc);
+    const movePage = (ph, by) => {
+      const list = pagesOf(doc);
+      const i = list.indexOf(ph); const j = i + by;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      doc.photos = [...picturesOf(doc), ...list];
+      changed(); render();
+    };
+    const box = h('div.field', h('span.field-label', 'Pattern pages'),
+      h('span.hint', 'Screenshots or photos of the pattern. They are shown full size, in this order.'));
+    if (pages.length) {
+      box.append(h('div.page-thumbs', pages.map((ph, i) => h('button.page-thumb', {
         type: 'button',
         onclick: (e) => menu(e.currentTarget, [
-          { label: 'Use as cover', onclick: () => { doc.pattern.coverPhotoId = ph.id; changed(); render(); } },
-          { label: 'Remove', danger: true, onclick: () => {
-            doc.photos = doc.photos.filter((x) => x !== ph);
-            if (doc.pattern.coverPhotoId === ph.id) doc.pattern.coverPhotoId = null;
-            changed(); render();
-          } },
+          i > 0 ? { label: 'Move earlier', onclick: () => movePage(ph, -1) } : null,
+          i < pages.length - 1 ? { label: 'Move later', onclick: () => movePage(ph, 1) } : null,
+          { label: 'Remove page', danger: true, onclick: () => { doc.photos = doc.photos.filter((x) => x !== ph); changed(); render(); } },
         ]),
-      }, photoImg(ph.fileName), isCover ? h('span.cover-badge', 'Cover') : null);
-      return btn;
-    })), file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add photos'));
-    return box;
-  }
-
-  function glossaryEditor() {
-    const box = h('div.field', h('span.field-label', 'Abbreviations just for this pattern'));
-    for (const g of doc.glossary) {
-      box.append(h('div.abbr-row',
-        textInput(g, 'abbreviation', { placeholder: 'Abbr.', class: 'abbr-input' }),
-        textInput(g, 'meaning', { placeholder: 'Meaning' }),
-        iconButton('close', 'Remove', () => { doc.glossary = doc.glossary.filter((x) => x !== g); changed(); render(); })));
+      }, photoImg(ph.fileName), h('span.page-no', String(i + 1))))));
     }
-    box.append(h('button.text-btn', {
-      type: 'button',
-      onclick: () => { doc.glossary.push({ id: newId(), abbreviation: '', meaning: '', patternId: doc.pattern.id, terminology: null }); render(); },
-    }, icon('plus', 'small'), ' Add abbreviation'));
+    box.append(file, h('button.text-btn', { type: 'button', onclick: () => file.click() }, icon('photo', 'small'), ' Add pages'));
     return box;
   }
-
-  // ---------- Parts and steps ----------
 
   function stepEditor(s, st, index) {
     const sec = s.section;
@@ -357,11 +317,10 @@ export async function editorScreen(root, id, freeText) {
     snackbar('Part deleted', { label: 'Undo', onclick: () => { doc = before; changed(); render(); } });
   }
 
-  async function pasteLines(targetSectionId, initialText = '', fromScreenshots = false) {
+  async function pasteLines(targetSectionId) {
     const preview = h('div.paste-preview');
     const area = h('textarea.paste-area', {
       rows: 8, dir: 'auto', placeholder: 'R1: 6 sc in MR (6)\nR2: inc x6 (12)\n…',
-      value: initialText,
       oninput: () => showPreview(),
     });
     function showPreview() {
@@ -373,15 +332,13 @@ export async function editorScreen(root, id, freeText) {
           : h('div.muted', '(no steps)'))));
     }
     const body = h('div',
-      fromScreenshots ? h('p.hint.import-note', 'This is the text read from your pictures. Fix any wrong words, and delete names, likes and anything that isn’t part of the pattern.') : null,
       h('p.hint', 'One step per line. A line ending in “:” (like “Head:” or “Arms x2:”) starts a new part. “R1”, “Rnd 5:” or “1.” at the start becomes the label; “(18)” or “= 18” at the end becomes the stitch count.'),
       area, preview);
-    if (initialText) showPreview();
     const ok = await dialog({
-      title: fromScreenshots ? 'Check the text' : 'Paste or type many lines',
+      title: 'Paste or type many lines',
       body,
-      buttons: [{ label: 'Cancel', value: false }, { label: fromScreenshots ? 'Create' : 'Add', value: true, primary: true }],
-      onOpen: () => { if (!fromScreenshots) area.focus(); },
+      buttons: [{ label: 'Cancel', value: false }, { label: 'Add', value: true, primary: true }],
+      onOpen: () => area.focus(),
     });
     if (!ok) return false;
     const parsed = parse(area.value);
@@ -390,20 +347,6 @@ export async function editorScreen(root, id, freeText) {
     changed();
     render();
     return true;
-  }
-
-  /** A new pattern from screenshots: check the text, then keep the pictures with the pattern. */
-  async function finishImport({ text, files }) {
-    if (!(await pasteLines(null, text, true))) return;
-    for (const f of files) {
-      try {
-        const fileName = await storePickedImage(f);
-        doc.photos.push({ id: newId(), patternId: doc.pattern.id, fileName, caption: '', position: 0, createdAt: Date.now() });
-      } catch { /* the steps matter more than the picture */ }
-    }
-    changed();
-    render();
-    snackbar('Pattern created. Add a title, and fix anything that was misread.');
   }
 
   // ---------- Layout ----------
@@ -429,30 +372,22 @@ export async function editorScreen(root, id, freeText) {
     fill(main, 
       field('Title', textInput(p, 'title', { placeholder: 'e.g. Bunny Amigurumi', class: 'title-input' })),
       h('div.row2', categorySelect(), terminology()),
-      tagsEditor(),
       hooksEditor(),
-      yarnsEditor(),
-      h('div.row2', field('Finished size', textInput(p, 'finishedSize')), field('Time', textInput(p, 'estimatedTime'))),
       field('Source (book, link, person…)', textInput(p, 'source')),
       field('General notes', textArea(p, 'notes')),
       photosEditor(),
-      glossaryEditor(),
+      pagesEditor(),
       instructions,
     );
     window.scrollTo(0, scroll);
   }
 
   fill(root, 
-    topBar({ back: () => back(), backIcon: 'check', title: title(), actions: [more] }),
+    topBar({ back: () => back(), backIcon: 'check', title: title(), actions: doc.pattern.isFreeText ? [] : [more] }),
     main,
   );
   root.querySelector('.topbar .icon-btn').setAttribute('aria-label', 'Done');
   render();
-  if (!id && !freeText && pendingImport) {
-    const imp = pendingImport;
-    pendingImport = null;
-    finishImport(imp);
-  }
   if (!id) main.querySelector('.title-input')?.focus();
 }
 

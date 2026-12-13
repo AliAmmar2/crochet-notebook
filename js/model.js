@@ -89,8 +89,18 @@ export function withPositions(doc) {
 
 export const sectionById = (doc, id) => (id ? doc.sections.find((s) => s.section.id === id) : null);
 
+/**
+ * Pattern pages (screenshots or photos of the pattern itself) are photos marked kind: 'page'.
+ * Android keeps them as ordinary photos; the web app shows them full size as the pattern.
+ */
+export const isPage = (ph) => ph.kind === 'page';
+export const pagesOf = (doc) => doc.photos.filter(isPage);
+export const picturesOf = (doc) => doc.photos.filter((ph) => !isPage(ph));
+
+/** The cover is never a pattern page: the chosen picture, else the first one, else none. */
 export function coverPhoto(doc) {
-  return doc.photos.find((p) => p.id === doc.pattern.coverPhotoId) || doc.photos[0] || null;
+  const pics = picturesOf(doc);
+  return pics.find((p) => p.id === doc.pattern.coverPhotoId) || pics[0] || null;
 }
 
 export function isBlank(doc) {

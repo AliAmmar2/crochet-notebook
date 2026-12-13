@@ -165,23 +165,41 @@ export async function photoUrl(fileName) {
   return url;
 }
 
+/** A picture shown at its full width and natural shape, nothing cropped. */
+export function fullPhoto(fileName, cls = '') {
+  const img = h('img', { class: `full-photo ${cls}`.trim(), alt: '', decoding: 'async' });
+  photoUrl(fileName).then((u) => { if (u) img.src = u; else img.classList.add('missing'); });
+  return img;
+}
+
 export function photoImg(fileName, cls = '') {
   const img = h('img', { class: cls, alt: '', decoding: 'async', loading: 'lazy' });
   photoUrl(fileName).then((u) => { if (u) img.src = u; else img.classList.add('missing'); });
   return img;
 }
 
-/** Shrinks a picked image to at most 1600 px and stores it as JPEG; returns the file name. */
+/**
+ * Stores a picked picture at full quality and returns its file name. Screenshots and normal
+ * photos are kept exactly as they are; only very large ones (over 4000 px) are reduced, so
+ * small writing in a pattern stays sharp.
+ */
 export async function storePickedImage(file) {
+  const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+  const keep = /^image\/(jpeg|png)$/.test(file.type);
   const bitmap = await loadImage(file);
-  const max = 1600;
+  if (keep && Math.max(bitmap.width, bitmap.height) <= 4000) {
+    const name = `${id}.${file.type === 'image/png' ? 'png' : 'jpg'}`;
+    await db.putPhoto(name, file);
+    return name;
+  }
+  const max = 4000;
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-  const name = `${crypto.randomUUID ? crypto.randomUUID() : Date.now()}.jpg`;
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92));
+  const name = `${id}.jpg`;
   await db.putPhoto(name, blob);
   return name;
 }

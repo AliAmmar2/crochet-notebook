@@ -1,7 +1,7 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, photoImg, photoViewer, glossaryText, stepView } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, glossaryText, stepView } from '../ui.js';
 import { Glossary } from '../glossary.js';
-import { formatHook, weightLabel, coverPhoto, sectionById, duplicateDoc } from '../model.js';
+import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, sectionById, duplicateDoc } from '../model.js';
 import { go, back } from '../app.js';
 
 const collapsed = new Set();
@@ -43,19 +43,16 @@ export async function detailScreen(root, id) {
   }
 
   const content = h('main.content.detail');
+  // Pictures of the finished piece, cover first, shown whole.
   const cover = coverPhoto(doc);
+  const pictures = picturesOf(doc);
   if (cover) {
-    content.append(h('button.cover', { type: 'button', onclick: () => photoViewer(doc.photos, doc.photos.indexOf(cover)) }, photoImg(cover.fileName)));
+    content.append(h('div.photo-stack', [cover, ...pictures.filter((ph) => ph !== cover)].map((ph) => fullPhoto(ph.fileName))));
   }
   content.append(
     h('h1.pattern-title', { dir: 'auto' }, p.title.trim() || 'Untitled pattern'),
     h('div.meta', [category, `${p.terminology} terms`].filter(Boolean).join('  ·  ')),
   );
-  if (doc.tags.length) content.append(h('div.tag-row', doc.tags.map((t) => h('span.tag', { dir: 'auto' }, `#${t}`))));
-  if (doc.photos.length > 1) {
-    content.append(h('div.photo-strip', doc.photos.map((ph, i) =>
-      h('button.strip-photo', { type: 'button', onclick: () => photoViewer(doc.photos, i) }, photoImg(ph.fileName)))));
-  }
 
   const rows = [];
   if (doc.hooks.length) rows.push(['Hook', doc.hooks.map(formatHook).join(', ')]);
@@ -67,11 +64,18 @@ export async function detailScreen(root, id) {
     content.append(infoCard('Materials & info', rows.map(([k, v]) => h('div.info-row', h('span.info-key', k), h('span.info-value', { dir: 'auto' }, v)))));
   }
   if (p.notes.trim()) content.append(infoCard('Notes', h('div.prewrap', { dir: 'auto' }, p.notes)));
-  if (doc.glossary.length) {
-    content.append(infoCard('Abbreviations in this pattern', doc.glossary.map((g) => h('div', { dir: 'auto' }, `${g.abbreviation}: ${g.meaning}`))));
+
+  // The pattern's own pages (screenshots or photos of it), full width so the writing is readable.
+  const pages = pagesOf(doc);
+  if (pages.length) {
+    content.append(h('section.pages', pages.map((ph, i) => h('figure.page',
+      fullPhoto(ph.fileName, 'page-img'),
+      pages.length > 1 ? h('figcaption', `Page ${i + 1} of ${pages.length}`) : null))));
   }
 
-  if (p.isFreeText) {
+  if (p.isFreeText && pages.length && !p.body.trim()) {
+    // A pattern made of pages only: nothing else to show.
+  } else if (p.isFreeText) {
     const card = h('section.part');
     if (!p.body.trim()) card.append(h('div.muted', 'Nothing written yet. Tap ✎ to write the pattern.'));
     else for (const line of p.body.trimEnd().split('\n')) card.append(line.trim() ? glossaryText(line, glossary, 'p') : h('div.blank-line'));
