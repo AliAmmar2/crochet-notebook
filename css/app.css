@@ -394,3 +394,18 @@ body.no-scroll { overflow: hidden; }
 .scanner-modes button { border: 0; background: none; color: #f3e1d0; font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 19px; }
 .scanner-modes button.on { background: #ffb68a; color: #361300; font-weight: 600; }
 label.text-btn { cursor: pointer; }
+
+/* ---- Google Drive sync ---- */
+.sync-btn {
+  display: inline-flex; align-items: center; gap: 4px; height: 40px; min-width: 40px; padding: 0 8px;
+  border: 0; border-radius: 20px; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600;
+  justify-content: center;
+}
+.sync-btn:active { background: var(--high); }
+.sync-btn .sync-label:empty { display: none; }
+.sync-btn.syncing .icon { animation: sync-pulse 1.2s ease-in-out infinite; }
+.sync-btn.needs-tap { background: var(--secondary-container); color: var(--on-secondary-container); }
+.sync-btn.error { color: var(--error, #b3261e); }
+@keyframes sync-pulse { 50% { opacity: .35; } }
+.sync-status { font-size: 14px; }
+.sync-status.error { color: var(--error, #b3261e); }

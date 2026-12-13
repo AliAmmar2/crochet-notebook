@@ -1,4 +1,5 @@
 import * as db from './db.js';
+import * as sync from './sync.js';
 import { closeMenus } from './ui.js';
 import { listScreen } from './screens/list.js';
 import { detailScreen } from './screens/detail.js';
@@ -73,6 +74,14 @@ async function start() {
   purgeTrash().catch(() => {});
   history.replaceState({ depth: 0 }, '', location.hash || '#/');
   await route();
+  sync.start();
+  // Patterns changed by another device: show them, unless the user is editing or working.
+  window.addEventListener('crochet-synced', () => {
+    if (/^#\/(?:p\/|trash)?$|^#\/p\/|^$/.test(location.hash) && !document.querySelector('dialog.dialog[open], .viewer, .menu')) {
+      const y = window.scrollY;
+      route().then(() => window.scrollTo(0, y));
+    }
+  });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     const hadVersion = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {

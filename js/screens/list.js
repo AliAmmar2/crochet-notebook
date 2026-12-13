@@ -3,6 +3,7 @@ import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted,
 import { tokens as searchTokens, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto, newDoc, newId } from '../model.js';
 import { go } from '../app.js';
+import * as sync from '../sync.js';
 
 const SORTS = [
   ['UPDATED', 'Recently updated'],
@@ -159,7 +160,7 @@ export async function listScreen(root) {
   ]));
 
   fill(root, 
-    topBar({ title: 'Crochet Notebook', actions: [more] }),
+    topBar({ title: 'Crochet Notebook', actions: [syncButton(), more] }),
     h('main.content',
       h('div.search', icon('search'), search),
       chips,
@@ -282,3 +283,25 @@ async function patternFromPages(files) {
   if (failed) snackbar(`${failed} picture${failed === 1 ? '' : 's'} couldn't be read.`);
 }
 
+
+/** Cloud button: shows the sync status; a tap syncs now (and signs in again when needed). */
+function syncButton() {
+  if (!sync.signedIn()) return null;
+  const label = h('span.sync-label');
+  const btn = h('button.sync-btn', {
+    type: 'button',
+    onclick: () => {
+      sync.syncNow({ interactive: true })
+        .then(() => { if (sync.currentStatus().state === 'idle') snackbar('Synced with Google Drive'); })
+        .catch((e) => snackbar(e.message || String(e)));
+    },
+  }, icon('cloud'), label);
+  sync.watchStatus(btn, (s) => {
+    btn.className = `sync-btn ${s.state}`;
+    const text = { idle: 'Synced', syncing: s.message ? `Syncing ${s.message}` : 'Syncing…', 'needs-tap': 'Tap to sync', error: 'Sync problem' }[s.state] || '';
+    btn.setAttribute('aria-label', s.state === 'error' ? `Sync problem: ${s.message}. Tap to try again.` : text);
+    btn.title = btn.getAttribute('aria-label');
+    label.textContent = s.state === 'needs-tap' || s.state === 'error' || (s.state === 'syncing' && s.message) ? text : '';
+  });
+  return btn;
+}

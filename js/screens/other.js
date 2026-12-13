@@ -3,6 +3,7 @@ import { h, fill, icon, iconButton, topBar, dialog, confirm, snackbar, fmtDate }
 import { writeZip, readZip } from '../zip.js';
 import { newId } from '../model.js';
 import { back, go } from '../app.js';
+import * as sync from '../sync.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const TRASH_DAYS = 30;
@@ -109,6 +110,7 @@ export async function settingsScreen(root) {
           'Delete and replace', true,
         );
         if (!sure) return;
+        if (sync.signedIn()) snackbar('Patterns saved in your Google Drive come back at the next sync.');
       }
       busy('Working…');
       try {
@@ -155,9 +157,12 @@ export async function settingsScreen(root) {
   fill(root, 
     topBar({ back, title: 'Settings & backup' }),
     h('main.content.settings',
+      syncCard(root),
       h('section.info-card',
         h('h3', 'Backup'),
-        h('p', 'Your patterns and photos are kept only on this device. Make a backup now and then and save it to Files or iCloud Drive.'),
+        h('p', sync.signedIn()
+          ? 'Sync keeps a copy in your Google Drive. A backup file is still handy now and then: save it to Files or iCloud Drive.'
+          : 'Your patterns and photos are kept only on this device. Make a backup now and then and save it to Files or iCloud Drive.'),
         h('p.hint', 'Backups work both ways with the Android app: a backup made there can be restored here, and the other way round.'),
         h('div.button-row',
           h('button.filled-btn', { type: 'button', onclick: exportBackup }, 'Create backup'),
@@ -175,8 +180,76 @@ export async function settingsScreen(root) {
         }, icon('plus', 'small'), ' Add category')),
       h('section.info-card',
         h('h3', 'About'),
-        h('p.hint', 'Crochet Notebook, web version. Nothing you write is sent anywhere.'))),
+        h('p.hint', sync.available()
+          ? 'Crochet Notebook, web version. Nothing you write is sent anywhere, except to your own Google Drive when sync is on.'
+          : 'Crochet Notebook, web version. Nothing you write is sent anywhere.'))),
   );
+}
+
+const ago = (ms) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'} ago`;
+  const hr = Math.round(m / 60);
+  if (hr < 24) return `${hr} hour${hr === 1 ? '' : 's'} ago`;
+  return fmtDate(ms);
+};
+
+/** Sign in with Google to keep patterns in the user's own Drive and on every device. */
+function syncCard(root) {
+  if (!sync.available()) return null;
+  const card = h('section.info-card.sync-card', h('h3', 'Sync across devices'));
+  if (!sync.signedIn()) {
+    sync.preload().catch(() => {});
+    const msg = h('p.hint');
+    card.append(
+      h('p', 'Sign in with Google to keep your patterns in your own Google Drive, and see them on every phone or computer where you sign in.'),
+      h('p.hint', 'They go in a hidden folder that only this app can open. The app can’t see anything else in your Drive.'),
+      h('button.filled-btn', {
+        type: 'button',
+        onclick: () => {
+          msg.textContent = 'Signing in…';
+          sync.signIn()
+            .then(() => { snackbar('Signed in. Your patterns are syncing.'); settingsScreen(root); })
+            .catch((e) => { msg.textContent = e.message || String(e); });
+        },
+      }, 'Sign in with Google'),
+      msg);
+    return card;
+  }
+  const line = h('p.sync-status');
+  sync.watchStatus(line, (st) => {
+    const last = sync.account()?.lastSync;
+    line.className = `sync-status ${st.state}`;
+    line.textContent = {
+      syncing: `Syncing${st.message ? ` ${st.message}` : '…'}`,
+      'needs-tap': 'Tap Sync now to sync again. (Google asks websites to sign in again after an hour.)',
+      error: `Couldn’t sync: ${st.message}`,
+    }[st.state] || (last ? `Last synced ${ago(last)}.` : 'Not synced yet.');
+  });
+  card.append(
+    h('p', 'Signed in as ', h('b', sync.account().email || 'your Google account'), '.'),
+    line,
+    h('div.button-row',
+      h('button.filled-btn', {
+        type: 'button',
+        onclick: () => {
+          sync.syncNow({ interactive: true })
+            .then(() => { if (sync.currentStatus().state === 'idle') snackbar('Synced with Google Drive'); })
+            .catch(() => { /* shown in the status line */ });
+        },
+      }, 'Sync now'),
+      h('button.outline-btn', {
+        type: 'button',
+        onclick: async () => {
+          const ok = await confirm('Sign out?', 'This device stops syncing. Your patterns stay here and in your Google Drive.', 'Sign out');
+          if (!ok) return;
+          sync.signOut();
+          settingsScreen(root);
+        },
+      }, 'Sign out')),
+    h('p.hint', 'Changes sync by themselves while the app is open. If the same pattern was changed on two devices, the newer change is kept.'));
+  return card;
 }
 
 async function askName(title, value) {
@@ -201,6 +274,7 @@ export function helpScreen(root) {
       block('Write it', 'Type or paste the pattern any way you like, in Arabic or English.'),
       block('Pattern pages and photos', 'In the editor, Pattern pages are the pattern itself: add more (Take Photo scans a paper page), change their order, or tap one and choose Straighten & clean. Photos are pictures of the finished piece; the cover is chosen from these.'),
       block('Sharing', 'On a pattern, tap ⋮ then Share to send it to someone as a PDF or as pictures.'),
+      sync.available() ? block('On more than one device', 'In Settings & backup, tap Sign in with Google. Your patterns are kept in your own Google Drive and appear on every device where you sign in. The cloud at the top of the list shows the sync; if it says Tap to sync, tap it.') : null,
       block('Arabic', 'Write any word or sentence in Arabic or English. Arabic lines read right to left, and search ignores diacritics and the different alef forms.'),
       h('button.outline-btn', { type: 'button', onclick: () => go('#/') }, 'Back to patterns')),
   );
