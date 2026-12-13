@@ -48,53 +48,6 @@ export async function trashScreen(root) {
   fill(root, topBar({ back, title: 'Trash', actions: [empty] }), main);
 }
 
-// ---------------- Abbreviations ----------------
-
-export async function abbreviationsScreen(root) {
-  const list = (await db.glossary()).filter((g) => !g.patternId)
-    .sort((a, b) => a.abbreviation.toLowerCase().localeCompare(b.abbreviation.toLowerCase()) || String(a.terminology).localeCompare(String(b.terminology)));
-  const main = h('main.content',
-    h('p.hint', 'Abbreviations are underlined in patterns; tap one to see what it means. “US” or “UK” entries only show in patterns that use those stitch names.'));
-  for (const g of list) {
-    main.append(h('button.card.abbr-item', { type: 'button', onclick: () => edit(g) },
-      h('span.abbr-key', { dir: 'auto' }, g.abbreviation),
-      h('span.abbr-meaning', { dir: 'auto' }, g.meaning),
-      g.terminology ? h('span.badge', g.terminology) : null));
-  }
-
-  async function edit(g) {
-    const entry = g ? { ...g } : { id: newId(), abbreviation: '', meaning: '', patternId: null, terminology: null };
-    const abbr = h('input', { type: 'text', value: entry.abbreviation, dir: 'auto', placeholder: 'e.g. sc' });
-    const meaning = h('textarea', { value: entry.meaning, rows: 3, dir: 'auto', placeholder: 'What it means' });
-    const term = h('select',
-      [[null, 'Same in US and UK'], ['US', 'US terms only'], ['UK', 'UK terms only']].map(([v, label]) =>
-        h('option', { value: v || '', selected: entry.terminology === v }, label)));
-    const buttons = [{ label: 'Cancel', value: null }];
-    if (g) buttons.unshift({ label: 'Delete', value: 'delete', danger: true });
-    buttons.push({ label: 'Save', value: 'save', primary: true });
-    const r = await dialog({
-      title: g ? 'Edit abbreviation' : 'New abbreviation',
-      body: h('div.form',
-        h('label.field', h('span.field-label', 'Abbreviation'), abbr),
-        h('label.field', h('span.field-label', 'Meaning'), meaning),
-        h('label.field', h('span.field-label', 'Applies to'), term)),
-      buttons,
-      onOpen: () => { if (!g) abbr.focus(); },
-    });
-    if (r === 'delete') await db.deleteGlossary(entry.id);
-    else if (r === 'save' && abbr.value.trim()) {
-      await db.saveGlossary({ ...entry, abbreviation: abbr.value, meaning: meaning.value.trim(), terminology: term.value || null });
-    } else return;
-    abbreviationsScreen(root);
-  }
-
-  fill(root, 
-    topBar({ back, title: 'Abbreviations' }),
-    main,
-    h('button.fab', { type: 'button', onclick: () => edit(null) }, icon('plus'), 'Add'),
-  );
-}
-
 // ---------------- Settings & backup ----------------
 
 export async function settingsScreen(root) {
@@ -238,25 +191,16 @@ async function askName(title, value) {
 
 // ---------------- Help ----------------
 
-const PASTE_EXAMPLE = `Head:
-R1: 6 sc in MR (6)
-R2: inc x6 (12)
-R3: (sc, inc) x6 (18)
-Ears x2:
-R1: 4 sc in MR (4)
-R2-8: sc around (4)`;
-
 export function helpScreen(root) {
   const block = (title, text) => h('section.help-block', h('h3', title), h('p', text));
   fill(root, 
     topBar({ back, title: 'How to add a pattern' }),
     h('main.content.help',
-      block('Two kinds of pattern', 'Free text is one block you write any way you like. Parts & steps splits the pattern into parts (Head, Arms…) with one step per round or row, so you can tick them off in work mode. You can convert between them from ⋮ in the editor.'),
-      block('Typing many lines at once', 'In a parts & steps pattern, tap “Paste or type many lines…”. Each line becomes a step. A line ending in “:” starts a new part, and “x2” makes it twice.'),
-      h('section.help-block', h('h3', 'Example'), h('pre', PASTE_EXAMPLE),
-        h('p', 'This makes a part “Head” with three steps and a part “Ears” you make twice. “R1” becomes the label and “(6)” the stitch count.')),
-      block('“Same as” parts', 'For a part that repeats another (like a second arm), open the part’s ⋮ menu and pick “Same as another part…”. Its steps show first, and you can note what’s different.'),
-      block('Work mode', 'Tap “Start working” on a pattern. Tick steps as you go, and use the Row and Repeat counters at the bottom. Your place is saved.'),
+      block('Scan with the camera', 'For a pattern on paper. Take a photo, drag the four corners onto the page if they aren’t already there, and tap Next. The page comes out straight and cleaned up; try Clean, Black & white or Original, and Turn if it’s sideways. Tap Next page for the next one, Done when finished, then give it a title.'),
+      block('From screenshots or photos', 'For a pattern from Instagram, YouTube, a website or your gallery. Pick the pictures in order and give it a title. They’re kept full size, exactly as they are.'),
+      block('Write it', 'Type or paste the pattern any way you like, in Arabic or English.'),
+      block('Pattern pages and photos', 'In the editor, Pattern pages are the pattern itself: add more, scan a page, change their order, or tap one and choose Straighten & clean. Photos are pictures of the finished piece; the cover is chosen from these.'),
+      block('Sharing', 'On a pattern, tap ⋮ then Share to send it to someone as a PDF or as pictures.'),
       block('Arabic', 'Write any word or sentence in Arabic or English. Arabic lines read right to left, and search ignores diacritics and the different alef forms.'),
       h('button.outline-btn', { type: 'button', onclick: () => go('#/') }, 'Back to patterns')),
   );

@@ -96,6 +96,8 @@ export const sectionById = (doc, id) => (id ? doc.sections.find((s) => s.section
 export const isPage = (ph) => ph.kind === 'page';
 export const pagesOf = (doc) => doc.photos.filter(isPage);
 export const picturesOf = (doc) => doc.photos.filter((ph) => !isPage(ph));
+/** A pattern that is only its pages (nothing written), where US/UK stitch names don't apply. */
+export const isPageOnly = (doc) => doc.pattern.isFreeText && !doc.pattern.body.trim() && pagesOf(doc).length > 0;
 
 /** The cover is never a pattern page: the chosen picture, else the first one, else none. */
 export function coverPhoto(doc) {

@@ -20,6 +20,7 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
     let warped = null;     // the straightened page, before cleaning and turning
     let rotation = 0;      // quarter turns
     let mode = 'clean';
+    let autoFound = false; // corners were placed by findPage
     const filtered = new Map(); // mode → canvas, for the current page
 
     const root = h('div.scanner', { role: 'dialog', 'aria-label': 'Scan a page' });
@@ -67,9 +68,14 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
         foot.replaceChildren();
         return;
       }
-      const inset = fullFrame ? 0 : 0.06;
-      const ix = src.w * inset; const iy = src.h * inset;
-      corners = [[ix, iy], [src.w - ix, iy], [src.w - ix, src.h - iy], [ix, src.h - iy]];
+      const found = fullFrame ? null : findPage(src.canvas);
+      autoFound = !!found;
+      if (found) corners = found;
+      else {
+        const inset = fullFrame ? 0 : 0.06;
+        const ix = src.w * inset; const iy = src.h * inset;
+        corners = [[ix, iy], [src.w - ix, iy], [src.w - ix, src.h - iy], [ix, src.h - iy]];
+      }
       rotation = 0;
       filtered.clear();
       showCorners();
@@ -84,7 +90,9 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
         h('div.scanner-title', pages.length ? `Page ${n}` : 'Fit the corners'),
         h('button.scanner-next', { type: 'button', onclick: toResult }, 'Next'));
       foot.replaceChildren(
-        h('div.scanner-hint', 'Drag the round handles onto the corners of the page.'),
+        h('div.scanner-hint', autoFound
+          ? 'Page found. Drag a handle if a corner is off.'
+          : 'Drag the round handles onto the corners of the page.'),
         h('div.scanner-actions',
           camera ? cameraButton('Retake', 'scanner-btn', load) : null,
           h('button.scanner-btn', { type: 'button', onclick: () => { corners = [[0, 0], [src.w, 0], [src.w, src.h], [0, src.h]]; draw(); } }, 'Whole picture')));
@@ -220,6 +228,106 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
 function fill(el, ...children) { el.replaceChildren(...children.filter(Boolean)); }
 
 // ---------- Image work ----------
+
+/**
+ * Looks for a sheet of paper in the photo: the largest bright area that stands out from a darker
+ * background. Returns its 4 corners (top-left, top-right, bottom-right, bottom-left, in the
+ * canvas's pixels), or null when no clear page is found.
+ */
+export function findPage(source) {
+  const S = 320;
+  const k = Math.min(1, S / Math.max(source.width, source.height));
+  const w = Math.max(16, Math.round(source.width * k)); const hgt = Math.max(16, Math.round(source.height * k));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = hgt;
+  const ctx = c.getContext('2d');
+  ctx.filter = 'blur(2px)';
+  ctx.drawImage(source, 0, 0, w, hgt);
+  const d = ctx.getImageData(0, 0, w, hgt).data;
+  const lum = new Uint8Array(w * hgt);
+  for (let i = 0; i < lum.length; i++) lum[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) | 0;
+
+  // Split bright from dark with Otsu's threshold.
+  const hist = new Array(256).fill(0);
+  for (const v of lum) hist[v]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0; let wB = 0; let best = 0; let thr = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue;
+    const wF = lum.length - wB; if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB; const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; thr = t; }
+  }
+  // Too little contrast between paper and background: don't guess.
+  let bright = 0; let brightN = 0; let dark = 0; let darkN = 0;
+  for (const v of lum) { if (v > thr) { bright += v; brightN++; } else { dark += v; darkN++; } }
+  if (!brightN || !darkN || bright / brightN - dark / darkN < 35) return null;
+
+  // Largest connected bright area.
+  const label = new Int32Array(w * hgt).fill(-1);
+  let bestId = -1; let bestSize = 0; let id = 0;
+  const stack = [];
+  for (let start = 0; start < lum.length; start++) {
+    if (lum[start] <= thr || label[start] !== -1) continue;
+    let size = 0; stack.push(start); label[start] = id;
+    while (stack.length) {
+      const p = stack.pop(); size++;
+      const x = p % w; const y = (p - x) / w;
+      if (x > 0 && label[p - 1] === -1 && lum[p - 1] > thr) { label[p - 1] = id; stack.push(p - 1); }
+      if (x < w - 1 && label[p + 1] === -1 && lum[p + 1] > thr) { label[p + 1] = id; stack.push(p + 1); }
+      if (y > 0 && label[p - w] === -1 && lum[p - w] > thr) { label[p - w] = id; stack.push(p - w); }
+      if (y < hgt - 1 && label[p + w] === -1 && lum[p + w] > thr) { label[p + w] = id; stack.push(p + w); }
+    }
+    if (size > bestSize) { bestSize = size; bestId = id; }
+    id++;
+  }
+  const share = bestSize / lum.length;
+  if (share < 0.12 || share > 0.97) return null;
+
+  // Outline of that area: the leftmost and rightmost pixel of each row, then its convex hull.
+  const pts = [];
+  for (let y = 0; y < hgt; y++) {
+    let l = -1; let r = -1;
+    for (let x = 0; x < w; x++) if (label[y * w + x] === bestId) { if (l < 0) l = x; r = x; }
+    if (l >= 0) { pts.push([l, y]); if (r !== l) pts.push([r, y]); }
+  }
+  let hull = convexHull(pts);
+  if (hull.length < 4) return null;
+  // Keep the search small: at most 48 evenly spread hull points.
+  if (hull.length > 48) { const step = hull.length / 48; hull = Array.from({ length: 48 }, (_, i) => hull[Math.floor(i * step)]); }
+
+  // The 4 hull points enclosing the most area are the page's corners.
+  const area = (a, b, c2, d2) => Math.abs((a[0] * b[1] - b[0] * a[1]) + (b[0] * c2[1] - c2[0] * b[1]) + (c2[0] * d2[1] - d2[0] * c2[1]) + (d2[0] * a[1] - a[0] * d2[1])) / 2;
+  const n = hull.length;
+  let bestQuad = null; let bestArea = 0;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c2 = b + 1; c2 < n; c2++) for (let d2 = c2 + 1; d2 < n; d2++) {
+    const ar = area(hull[a], hull[b], hull[c2], hull[d2]);
+    if (ar > bestArea) { bestArea = ar; bestQuad = [hull[a], hull[b], hull[c2], hull[d2]]; }
+  }
+  // The area must really be four-sided (a page), not a blob.
+  if (!bestQuad || bestArea < bestSize * 0.85) return null;
+
+  // Order: top-left, top-right, bottom-right, bottom-left; back to full size.
+  const cx = bestQuad.reduce((t, p) => t + p[0], 0) / 4; const cy = bestQuad.reduce((t, p) => t + p[1], 0) / 4;
+  bestQuad.sort((p, q) => Math.atan2(p[1] - cy, p[0] - cx) - Math.atan2(q[1] - cy, q[0] - cx));
+  // atan2 order starts at the left going up (top-left first when the page is roughly upright).
+  let first = 0; let minS = Infinity;
+  bestQuad.forEach((p, i) => { const sm = p[0] + p[1]; if (sm < minS) { minS = sm; first = i; } });
+  const ordered = [0, 1, 2, 3].map((i) => bestQuad[(first + i) % 4]);
+  const sx = source.width / w; const sy = source.height / hgt;
+  return ordered.map(([x, y]) => [Math.min(source.width, Math.max(0, (x + 0.5) * sx)), Math.min(source.height, Math.max(0, (y + 0.5) * sy))]);
+}
+
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = []; const upper = [];
+  for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
 
 /** Straightens the 4-cornered area of the canvas into a flat rectangle. */
 export function warp(source, quad) {

@@ -1,6 +1,6 @@
 // Keeps the app's own files on the device so it opens without internet.
 // Change VERSION whenever any file changes, so phones pick up the new version.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CACHE = `crochet-${VERSION}`;
 const FILES = [
   './',
@@ -19,6 +19,7 @@ const FILES = [
   './js/parser.js',
   './js/scan.js',
   './js/search.js',
+  './js/share.js',
   './js/ui.js',
   './js/zip.js',
   './js/screens/detail.js',

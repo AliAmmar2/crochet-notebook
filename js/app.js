@@ -4,7 +4,7 @@ import { listScreen } from './screens/list.js';
 import { detailScreen } from './screens/detail.js';
 import { editorScreen } from './screens/editor.js';
 import { workScreen } from './screens/work.js';
-import { trashScreen, abbreviationsScreen, settingsScreen, helpScreen, purgeTrash } from './screens/other.js';
+import { trashScreen, settingsScreen, helpScreen, purgeTrash } from './screens/other.js';
 
 const root = document.getElementById('app');
 let leaveGuard = null;
@@ -48,7 +48,6 @@ async function route() {
       case 'new': await editorScreen(root, null, arg === 'free'); break;
       case 'work': await workScreen(root, arg); break;
       case 'trash': await trashScreen(root); break;
-      case 'abbreviations': await abbreviationsScreen(root); break;
       case 'settings': await settingsScreen(root); break;
       case 'help': helpScreen(root); break;
       default: go('#/', true);

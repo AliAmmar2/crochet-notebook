@@ -3,7 +3,7 @@ import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, pho
 import { parse } from '../parser.js';
 import {
   newDoc, newSection, newStep, newId, isBlank, formatHook, linkTargets, sectionById,
-  removeSection, insertParsed, toFreeText, pagesOf, picturesOf, coverPhoto,
+  removeSection, insertParsed, toFreeText, pagesOf, picturesOf, coverPhoto, isPageOnly,
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
 
@@ -385,7 +385,16 @@ export async function editorScreen(root, id, freeText) {
     if (p.isFreeText) {
       instructions.append(autoGrow(h('textarea.body-input', {
         value: p.body, dir: 'auto', rows: 10, placeholder: 'Write the pattern any way you like, in English or Arabic.',
-        oninput: (e) => { p.body = e.target.value; changed(); },
+        oninput: (e) => {
+          const wasPageOnly = isPageOnly(doc);
+          p.body = e.target.value;
+          changed();
+          if (wasPageOnly !== isPageOnly(doc)) {
+            const field = main.querySelector('.body-input'); const pos = field.selectionStart;
+            render();
+            const again = main.querySelector('.body-input'); again.focus(); again.setSelectionRange(pos, pos);
+          }
+        },
       })));
     } else {
       doc.sections.forEach((s, i) => instructions.append(partEditor(s, i)));
@@ -396,7 +405,7 @@ export async function editorScreen(root, id, freeText) {
     }
     fill(main, 
       field('Title', textInput(p, 'title', { placeholder: 'e.g. Bunny Amigurumi', class: 'title-input' })),
-      h('div.row2', categorySelect(), terminology()),
+      isPageOnly(doc) ? categorySelect() : h('div.row2', categorySelect(), terminology()),
       hooksEditor(),
       field('Source (book, link, person…)', textInput(p, 'source')),
       field('General notes', textArea(p, 'notes')),

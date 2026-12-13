@@ -1,7 +1,7 @@
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, glossaryText, stepView } from '../ui.js';
 import { Glossary } from '../glossary.js';
-import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, sectionById, duplicateDoc } from '../model.js';
+import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, isPageOnly, sectionById, duplicateDoc } from '../model.js';
 import { go, back } from '../app.js';
 
 const collapsed = new Set();
@@ -23,6 +23,7 @@ export async function detailScreen(root, id) {
   }, p.isFavorite ? 'fav on' : 'fav');
 
   const more = iconButton('more', 'More', (e) => menu(e.currentTarget, [
+    { label: 'Share…', onclick: () => import('../share.js').then((m) => m.sharePattern(doc, category)) },
     { label: 'Duplicate', onclick: duplicate },
     { label: 'Print or save as PDF', onclick: () => window.print() },
     { label: 'Move to Trash', danger: true, onclick: trash },
@@ -51,7 +52,7 @@ export async function detailScreen(root, id) {
   }
   content.append(
     h('h1.pattern-title', { dir: 'auto' }, p.title.trim() || 'Untitled pattern'),
-    h('div.meta', [category, `${p.terminology} terms`].filter(Boolean).join('  ·  ')),
+    h('div.meta', [category, isPageOnly(doc) ? null : `${p.terminology} terms`].filter(Boolean).join('  ·  ')),
   );
 
   const rows = [];
