@@ -89,9 +89,21 @@ export function menu(anchor, items) {
       class: it.danger ? 'danger' : '',
       onclick: () => { closeMenus(); it.onclick(); },
     }, it.checked != null ? h('span.menu-check', it.checked ? icon('check') : '') : null, it.label)));
-  list.style.top = `${Math.min(r.bottom + 4, window.innerHeight - 40)}px`;
   list.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+  list.style.visibility = 'hidden';
   document.body.append(backdrop, list);
+  // Open below the button if the menu fits there, otherwise above it; keep it on screen either way.
+  const vh = window.visualViewport?.height ?? window.innerHeight;
+  const height = list.offsetHeight;
+  const below = vh - r.bottom - 8;
+  const above = r.top - 8;
+  let top;
+  if (height <= below || below >= above) top = r.bottom + 4;
+  else top = r.top - 4 - height;
+  top = Math.max(8, Math.min(top, vh - 8 - height));
+  list.style.top = `${top}px`;
+  list.style.maxHeight = `${vh - 16}px`;
+  list.style.visibility = '';
 }
 
 export function closeMenus() {

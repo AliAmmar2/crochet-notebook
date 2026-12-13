@@ -270,7 +270,8 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .kind-title { font-weight: 600; font-size: 18px; }
 .kind-text { color: var(--on-variant); font-size: 15px; margin-top: 2px; }
 .form { display: flex; flex-direction: column; gap: 12px; }
-.paste-area { margin-top: 6px; min-height: 160px; font-family: ui-monospace, Menlo, monospace; font-size: 15px; }
+/* 16px at least: the iPhone zooms the page into any text box with smaller writing. */
+.paste-area { margin-top: 6px; min-height: 160px; font-family: ui-monospace, Menlo, monospace; font-size: 16px; }
 .paste-preview { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .preview-part { background: var(--lowest); border-radius: 10px; padding: 8px 10px; }
 .preview-name { font-weight: 600; color: var(--primary); }
@@ -278,7 +279,7 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 
 .menu-backdrop { position: fixed; inset: 0; z-index: 50; }
 .menu {
-  position: fixed; z-index: 51; min-width: 200px; max-width: 86vw; padding: 6px 0;
+  position: fixed; z-index: 51; min-width: 200px; max-width: 86vw; padding: 6px 0; overflow-y: auto;
   background: var(--container); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .22);
 }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: start; padding: 12px 16px; font-size: 16px; }
