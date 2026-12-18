@@ -6,6 +6,7 @@ import {
   removeSection, insertParsed, toFreeText, pagesOf, picturesOf, coverPhoto, isPageOnly,
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
+import { stepNumbers } from '../numbering.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
@@ -407,19 +408,22 @@ export async function editorScreen(root, id, freeText) {
       h('div.instructions-head', h('h2', 'Instructions'),
         !p.isFreeText ? h('button.text-btn', { type: 'button', onclick: () => pasteLines(null) }, icon('paste', 'small'), ' Paste or type many lines…') : null));
     if (p.isFreeText) {
-      instructions.append(autoGrow(h('textarea.body-input', {
+      const body = autoGrow(h('textarea.body-input', {
         value: p.body, dir: 'auto', rows: 10, placeholder: 'Write the pattern any way you like, in English or Arabic.',
         oninput: (e) => {
           const wasPageOnly = isPageOnly(doc);
           p.body = e.target.value;
           changed();
-          if (wasPageOnly !== isPageOnly(doc)) {
+          // Redraw (stitch names show or hide) after the step number has been added.
+          if (wasPageOnly !== isPageOnly(doc)) setTimeout(() => {
             const field = main.querySelector('.body-input'); const pos = field.selectionStart;
             render();
             const again = main.querySelector('.body-input'); again.focus(); again.setSelectionRange(pos, pos);
-          }
+          });
         },
-      })));
+      }));
+      stepNumbers(body);
+      instructions.append(body);
     } else {
       doc.sections.forEach((s, i) => instructions.append(partEditor(s, i)));
       instructions.append(h('button.outline-btn', {
