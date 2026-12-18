@@ -4,7 +4,7 @@ import { parse } from '../parser.js';
 import { dirFor } from '../search.js';
 import {
   newDoc, newSection, newStep, newId, isBlank, formatHook, linkTargets, sectionById,
-  removeSection, insertParsed, toFreeText, pagesOf, picturesOf, coverPhoto, isPageOnly,
+  removeSection, insertParsed, toFreeText, YARN_WEIGHTS, pagesOf, picturesOf, coverPhoto, isPageOnly,
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
 import { stepNumbers } from '../numbering.js';
@@ -145,6 +145,52 @@ export async function editorScreen(root, id, freeText) {
       },
     });
     return file;
+  }
+
+  /** Yarns used: brand or name, weight, colour and amount. */
+  function yarnsEditor() {
+    const box = h('div.field', h('span.field-label', 'Yarn'));
+    for (const y of doc.yarns) {
+      box.append(h('div.yarn',
+        h('div.row2', field('Brand / name', textInput(y, 'brand')),
+          field('Weight', h('select', { onchange: (e) => { y.weight = e.target.value || null; changed(); } },
+            h('option', { value: '' }, 'Not set'),
+            YARN_WEIGHTS.map(([k, label]) => h('option', { value: k, selected: y.weight === k }, label))))),
+        h('div.row2', field('Colour', textInput(y, 'color')), field('Amount', textInput(y, 'amount'))),
+        h('button.text-btn.danger', { type: 'button', onclick: () => { doc.yarns = doc.yarns.filter((x) => x !== y); changed(); render(); } }, 'Remove yarn')));
+    }
+    box.append(h('button.text-btn', {
+      type: 'button',
+      onclick: () => {
+        doc.yarns.push({ id: newId(), patternId: doc.pattern.id, brand: '', weight: null, color: '', amount: '', position: 0 });
+        changed(); render();
+        main.querySelectorAll('.yarn input')[main.querySelectorAll('.yarn').length * 3 - 3]?.focus();
+      },
+    }, icon('plus', 'small'), ' Add yarn'));
+    return box;
+  }
+
+  /** Where the pattern is from: a book, a person or web links, one per line in p.source. */
+  function sourcesEditor() {
+    const p = doc.pattern;
+    const list = p.source.trim() ? p.source.split('\n') : [''];
+    const rows = h('div.source-rows');
+    const save = () => { p.source = list.map((x) => x.trim()).filter(Boolean).join('\n'); changed(); };
+    const draw = (focusLast) => {
+      fill(rows, list.map((v, i) => h('div.source-row',
+        h('input', {
+          type: 'text', value: v, dir: dirFor(v), autocapitalize: 'off', autocorrect: 'off', spellcheck: false,
+          'aria-label': `Source or link ${i + 1}`, placeholder: i ? 'https://…' : 'Book, person or https://…', enterkeyhint: 'done',
+          oninput: (e) => { list[i] = e.target.value; e.target.dir = dirFor(e.target.value); save(); },
+        }),
+        list.length > 1 ? iconButton('close', 'Remove', () => { list.splice(i, 1); save(); draw(); }) : null)));
+      if (focusLast) rows.lastChild.querySelector('input').focus();
+    };
+    draw();
+    return h('div.field', h('span.field-label', 'Source & links'),
+      h('span.hint', 'A book, a person or a web link. Tap + to add another.'),
+      rows,
+      h('button.text-btn', { type: 'button', onclick: () => { list.push(''); draw(true); } }, icon('plus', 'small'), ' Add link'));
   }
 
   /** Optional cover photo; without one the app logo is shown. */
@@ -436,7 +482,8 @@ export async function editorScreen(root, id, freeText) {
       field('Title', textInput(p, 'title', { placeholder: 'e.g. Bunny Amigurumi', class: 'title-input' })),
       isPageOnly(doc) ? categorySelect() : h('div.row2', categorySelect(), terminology()),
       hooksEditor(),
-      field('Source (book, link, person…)', textInput(p, 'source')),
+      yarnsEditor(),
+      sourcesEditor(),
       field('General notes', textArea(p, 'notes')),
       coverEditor(),
       photosEditor(),

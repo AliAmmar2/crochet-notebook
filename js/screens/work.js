@@ -1,6 +1,6 @@
 import { dirFor } from '../search.js';
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, confirm, glossaryText, stepView, debounce } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, confirm, glossaryText, stepView, debounce, linkified } from '../ui.js';
 import { Glossary } from '../glossary.js';
 import { workSteps, doneKey, sectionById, ordinal } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
@@ -94,7 +94,7 @@ export async function workScreen(root, id) {
           }, `${ordinal(i + 1)} of ${q}${pt > 0 && pd === pt ? ' ✓' : ''}`))) : null,
           source ? h('div.link-note', icon('link', 'small'),
             h('span', { dir: 'auto' }, `Same as ${source.section.name.trim() || 'another part'}${s.section.linkNote.trim() ? ` — ${s.section.linkNote}` : ''}`)) : null,
-          s.section.notes.trim() ? h('div.prewrap', { dir: dirFor(s.section.notes) }, s.section.notes) : null));
+          s.section.notes.trim() ? h('div.prewrap', { dir: dirFor(s.section.notes) }, linkified(s.section.notes)) : null));
       }
       for (const ws of all.filter((x) => x.copyIndex === shown)) {
         const key = keyOf(ws);

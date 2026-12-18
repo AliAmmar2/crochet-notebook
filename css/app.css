@@ -431,3 +431,9 @@ label.text-btn { cursor: pointer; }
 /* Each line of the pattern box takes its own direction (lines with Arabic start with a
    right-to-left mark), so mixed lines read right to left. */
 .body-input { unicode-bidi: plaintext; text-align: start; }
+
+/* ---- Links ---- */
+a.link { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.source-rows { display: flex; flex-direction: column; gap: 8px; }
+.source-row { display: flex; align-items: center; gap: 4px; }
+.source-row input { flex: 1; min-width: 0; }

@@ -265,13 +265,53 @@ export function photoViewer(photos, index) {
   document.body.append(overlay);
 }
 
-/** Text with known abbreviations underlined; tapping one shows its meaning. */
+// ---- Web links in text ----
+const TLD = 'com|net|org|io|co|me|tv|app|ly|be|edu|gov|info|shop|store|blog|uk|us|ca|de|fr|ar|sa|eg|ae|jo|kw|qa|ma|tr|ru|in|au';
+const URL_RE = new RegExp(`(?:https?://|www\\.)[^\\s<>"]+|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${TLD})(?:/[^\\s<>"]*)?(?![\\w.-])`, 'gi');
+
+/** [{ start, end }] of web addresses in text (end exclusive), without trailing punctuation. */
+export function linkRanges(text) {
+  const out = [];
+  for (const m of (text || '').matchAll(URL_RE)) {
+    let url = m[0];
+    while (/[.,;:!?'"\u060C\u061B]$/.test(url) || (/\)$/.test(url) && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length)) url = url.slice(0, -1);
+    if (m.index > 0 && /[@\w]/.test(text[m.index - 1])) continue; // part of an email or a word
+    out.push({ start: m.index, end: m.index + url.length });
+  }
+  return out;
+}
+
+function linkEl(url) {
+  const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+  return h('a.link', { href, target: '_blank', rel: 'noopener noreferrer', dir: 'ltr', onclick: (e) => e.stopPropagation() }, url);
+}
+
+/** Text with web addresses turned into links that open in the browser. */
+export function linkified(text) {
+  const out = [];
+  let pos = 0;
+  for (const r of linkRanges(text)) {
+    if (r.start > pos) out.push(text.slice(pos, r.start));
+    out.push(linkEl(text.slice(r.start, r.end)));
+    pos = r.end;
+  }
+  if (pos < (text || '').length) out.push(text.slice(pos));
+  return out;
+}
+
+/** Text with known abbreviations underlined (tapping one shows its meaning) and links. */
 export function glossaryText(text, glossary, tag = 'span') {
   const el = h(tag, { dir: dirFor(text) });
-  const hits = glossary ? glossary.find(text) : [];
+  const links = linkRanges(text);
+  const inLink = (a, b) => links.some((r) => a < r.end && b > r.start);
+  const marks = [
+    ...links.map((r) => ({ ...r, link: true })),
+    ...(glossary ? glossary.find(text) : []).filter((x) => !inLink(x.start, x.end)),
+  ].sort((a, b) => a.start - b.start);
   let pos = 0;
-  for (const hit of hits) {
+  for (const hit of marks) {
     if (hit.start > pos) el.append(text.slice(pos, hit.start));
+    if (hit.link) { el.append(linkEl(text.slice(hit.start, hit.end))); pos = hit.end; continue; }
     // An inline span, not a button: a button would split the line's words when it reads
     // right to left.
     el.append(h('span.abbr', {
@@ -310,7 +350,7 @@ export function stepView(step, glossary, dimmed = false) {
     step.label.trim() ? h('span.step-label', { dir: dirFor(step.label) }, step.label) : null,
     h('div.step-body',
       step.text.trim() ? glossaryText(step.text, glossary, 'div') : null,
-      step.note.trim() ? h('div.step-note', { dir: dirFor(step.note) }, step.note) : null),
+      step.note.trim() ? h('div.step-note', { dir: dirFor(step.note) }, linkified(step.note)) : null),
     step.stitchCount != null ? h('span.badge', `(${step.stitchCount})`) : null);
 }
 

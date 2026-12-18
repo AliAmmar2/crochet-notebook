@@ -4,7 +4,7 @@
 import * as db from './db.js';
 import { h, dialog, snackbar, loadImage } from './ui.js';
 import { isRtlText } from './search.js';
-import { coverPhoto, pagesOf, picturesOf, formatHook, sectionById } from './model.js';
+import { coverPhoto, pagesOf, picturesOf, formatHook, weightLabel, sectionById } from './model.js';
 
 const PAGE_W = 1240; // A4 at 150 dpi
 const PAGE_H = 1754;
@@ -113,7 +113,11 @@ function textLines(doc, categoryName) {
   const add = (text, size = 30, opts = {}) => lines.push({ text, size, bold: false, color: '#222', gap: 0, ...opts });
   const meta = [categoryName, doc.hooks.length ? `Hook ${doc.hooks.map(formatHook).join(', ')}` : null].filter(Boolean).join('  ·  ');
   if (meta) add(meta, 28, { color: '#3c5856' });
-  if (p.source.trim()) add(`Source: ${p.source.trim()}`, 28, { color: '#3c5856' });
+  for (const y of doc.yarns) {
+    const t = [y.brand, y.weight ? weightLabel(y.weight) : '', y.color, y.amount].filter((x) => x && x.trim()).join(' · ');
+    if (t) add(`Yarn: ${t}`, 28, { color: '#3c5856' });
+  }
+  p.source.split('\n').map((l) => l.trim()).filter(Boolean).forEach((l, i) => add(i ? l : `Source: ${l}`, 28, { color: '#3c5856' }));
   if (p.notes.trim()) {
     add('Notes', 34, { bold: true, gap: 24 });
     for (const l of p.notes.trimEnd().split('\n')) add(l);
