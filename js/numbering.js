@@ -13,7 +13,8 @@
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const LATIN = /[A-Za-z\u00C0-\u024F]/;
 const RLM = '\u200F';
-const NUM = /^\u200F?([0-9]+|[\u0660-\u0669]+)- /;
+// A numbered line: "3- text", "3-text" or "3 - text" (but not a range like 3->5 or 3-5).
+const NUM = /^\u200F?([0-9]+|[\u0660-\u0669]+)\s*-(?!\s*>)(?![0-9\u0660-\u0669])[ \t]*/;
 // A step that covers several rows, at the start of a line: "5->7", "5 - > 7", "5- >7",
 // "5 → 7", "5=>7" or "5-7".
 const RANGE = /^\u200F?([0-9]+|[\u0660-\u0669]+)(?:\s*(?:-\s*>|→|=\s*>|←|<\s*-)\s*|-)([0-9]+|[\u0660-\u0669]+)/;
@@ -127,7 +128,10 @@ export function stepNumbers(ta) {
     for (; i < lines.length; i++) {
       const m = NUM.exec(lines[i]);
       if (!m) break;
-      out.push((lines[i].startsWith(RLM) ? RLM : '') + stepLabel(n + i, isArabicNum(m[1])) + lines[i].slice(m[0].length));
+      // Only the digits change; the dash and spacing stay as they were written.
+      const lead = lines[i].startsWith(RLM) ? 1 : 0;
+      const digits = isArabicNum(m[1]) ? toArabic(n + i) : String(n + i);
+      out.push(lines[i].slice(0, lead) + digits + lines[i].slice(lead + m[1].length));
     }
     if (!i) return;
     const oldLen = lines.slice(0, i).join('\n').length;
