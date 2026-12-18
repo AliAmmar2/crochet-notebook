@@ -14,8 +14,9 @@ const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFE
 const LATIN = /[A-Za-z\u00C0-\u024F]/;
 const RLM = '\u200F';
 const NUM = /^\u200F?([0-9]+|[\u0660-\u0669]+)- /;
-// A step that covers several rows: "5->7", "5 → 7", "5=>7" or "5-7" at the start of a line.
-const RANGE = /^\u200F?([0-9]+|[\u0660-\u0669]+)(?:\s*(?:->|→|=>|←|<-)\s*|-)([0-9]+|[\u0660-\u0669]+)/;
+// A step that covers several rows, at the start of a line: "5->7", "5 - > 7", "5- >7",
+// "5 → 7", "5=>7" or "5-7".
+const RANGE = /^\u200F?([0-9]+|[\u0660-\u0669]+)(?:\s*(?:-\s*>|→|=\s*>|←|<\s*-)\s*|-)([0-9]+|[\u0660-\u0669]+)/;
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 const toArabic = (n) => String(n).replace(/\d/g, (d) => AR_DIGITS[d]);
