@@ -1,6 +1,6 @@
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, logoImg, storePickedImage, isFreshCameraPhoto } from '../ui.js';
-import { tokens as searchTokens, patternMatches, matches } from '../search.js';
+import { tokens as searchTokens, dirFor, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto, newDoc, newId } from '../model.js';
 import { go } from '../app.js';
 import * as sync from '../sync.js';
@@ -87,7 +87,7 @@ export async function listScreen(root) {
     const picked = new Set(set);
     const body = h('div.option-list', kind.options.map(([value, label]) => h('label.option',
       h('input', { type: 'checkbox', checked: picked.has(value), onchange: (e) => { if (e.target.checked) picked.add(value); else picked.delete(value); } }),
-      h('span', { dir: 'auto' }, label))));
+      h('span', { dir: dirFor(String(label)) }, label))));
     const r = await dialog({ title: kind.label, body, buttons: [{ label: 'Clear', value: 'clear' }, { label: 'Done', value: 'done', primary: true }] });
     if (r === 'clear') set.clear();
     else if (r === 'done') { set.clear(); picked.forEach((v) => set.add(v)); }

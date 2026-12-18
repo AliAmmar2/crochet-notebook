@@ -1,3 +1,4 @@
+import { dirFor } from '../search.js';
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, dialog, confirm, snackbar, fmtDate } from '../ui.js';
 import { writeZip, readZip } from '../zip.js';
@@ -33,7 +34,7 @@ export async function trashScreen(root) {
       const left = Math.max(0, Math.ceil((d.pattern.deletedAt + TRASH_DAYS * DAY - Date.now()) / DAY));
       main.append(h('div.card.trash-item',
         h('div.card-text',
-          h('div.card-title', { dir: 'auto' }, d.pattern.title.trim() || 'Untitled pattern'),
+          h('div.card-title', { dir: dirFor(d.pattern.title) }, d.pattern.title.trim() || 'Untitled pattern'),
           h('div.card-meta', `Deleted for good in ${left} day${left === 1 ? '' : 's'}`)),
         h('button.text-btn', { type: 'button', onclick: async () => { await db.patchPattern(d.pattern.id, { deletedAt: null }); snackbar('Restored'); trashScreen(root); } }, 'Restore'),
         h('button.text-btn.danger', {
@@ -137,7 +138,7 @@ export async function settingsScreen(root) {
   });
 
   const catList = h('div.cat-list', cats.map((c) => h('div.cat-row',
-    h('span', { dir: 'auto' }, c.name),
+    h('span', { dir: dirFor(c.name) }, c.name),
     iconButton('edit', `Rename ${c.name}`, async () => {
       const name = await askName('Rename category', c.name);
       if (name) { await db.saveCategory({ ...c, name }); settingsScreen(root); }

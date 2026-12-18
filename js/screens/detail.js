@@ -1,6 +1,7 @@
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, logoImg, glossaryText, stepView } from '../ui.js';
 import { Glossary } from '../glossary.js';
+import { dirFor } from '../search.js';
 import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, isPageOnly, sectionById, duplicateDoc } from '../model.js';
 import { go, back } from '../app.js';
 
@@ -51,7 +52,7 @@ export async function detailScreen(root, id) {
     cover ? fullPhoto(cover.fileName) : h('div.logo-cover', logoImg()),
     pictures.filter((ph) => ph !== cover).map((ph) => fullPhoto(ph.fileName))));
   content.append(
-    h('h1.pattern-title', { dir: 'auto' }, p.title.trim() || 'Untitled pattern'),
+    h('h1.pattern-title', { dir: dirFor(p.title) }, p.title.trim() || 'Untitled pattern'),
     h('div.meta', [category, isPageOnly(doc) ? null : `${p.terminology} terms`].filter(Boolean).join('  ·  ')),
   );
 
@@ -62,9 +63,9 @@ export async function detailScreen(root, id) {
   if (p.estimatedTime.trim()) rows.push(['Time', p.estimatedTime]);
   if (p.source.trim()) rows.push(['Source', p.source]);
   if (rows.length) {
-    content.append(infoCard('Materials & info', rows.map(([k, v]) => h('div.info-row', h('span.info-key', k), h('span.info-value', { dir: 'auto' }, v)))));
+    content.append(infoCard('Materials & info', rows.map(([k, v]) => h('div.info-row', h('span.info-key', k), h('span.info-value', { dir: dirFor(v) }, v)))));
   }
-  if (p.notes.trim()) content.append(infoCard('Notes', h('div.prewrap', { dir: 'auto' }, p.notes)));
+  if (p.notes.trim()) content.append(infoCard('Notes', h('div.prewrap', { dir: dirFor(p.notes) }, p.notes)));
 
   // The pattern's own pages (screenshots or photos of it), full width so the writing is readable.
   const pages = pagesOf(doc);
@@ -114,7 +115,7 @@ function partCard(doc, s, single, glossary) {
         card.classList.toggle('collapsed', collapsed.has(id));
         toggle.setAttribute('aria-expanded', String(!collapsed.has(id)));
       },
-    }, h('span.part-name', { dir: 'auto' }, name),
+    }, h('span.part-name', { dir: dirFor(name) }, name),
     sec.quantity > 1 ? h('span.qty', `Make ${sec.quantity}`) : null,
     icon('down', 'chev'));
     card.append(toggle);
@@ -123,7 +124,7 @@ function partCard(doc, s, single, glossary) {
     body.append(h('div.link-note', icon('link', 'small'),
       h('span', { dir: 'auto' }, `Same as ${source.section.name.trim() || 'another part'}${sec.linkNote.trim() ? ` — ${sec.linkNote}` : ''}`)));
   }
-  if (sec.notes.trim()) body.append(h('div.part-notes.prewrap', { dir: 'auto' }, sec.notes));
+  if (sec.notes.trim()) body.append(h('div.part-notes.prewrap', { dir: dirFor(sec.notes) }, sec.notes));
   for (const st of source?.steps || []) body.append(stepView(st, glossary, true));
   if (source && s.steps.length) body.append(h('hr'));
   for (const st of s.steps) body.append(stepView(st, glossary));

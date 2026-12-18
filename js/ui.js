@@ -1,6 +1,6 @@
 // Small DOM helpers shared by the screens.
 import * as db from './db.js';
-import { highlightRanges, isRtlText } from './search.js';
+import { highlightRanges, isRtlText, dirFor } from './search.js';
 
 /** h('div.card', { onclick }, 'text', child) */
 export function h(tag, attrs, ...children) {
@@ -78,7 +78,7 @@ export function iconButton(name, label, onclick, cls = '') {
 export function topBar({ back, backIcon = 'back', title, subtitle, actions = [] }) {
   return h('header.topbar',
     back ? iconButton(backIcon, backIcon === 'close' ? 'Close' : 'Back', back) : h('span.topbar-pad'),
-    h('div.topbar-title', h('div.title', { dir: 'auto' }, title || ''), subtitle ? h('div.subtitle', subtitle) : null),
+    h('div.topbar-title', h('div.title', { dir: dirFor(title) }, title || ''), subtitle ? h('div.subtitle', subtitle) : null),
     h('div.topbar-actions', actions));
 }
 
@@ -267,14 +267,17 @@ export function photoViewer(photos, index) {
 
 /** Text with known abbreviations underlined; tapping one shows its meaning. */
 export function glossaryText(text, glossary, tag = 'span') {
-  const el = h(tag, { dir: 'auto' });
+  const el = h(tag, { dir: dirFor(text) });
   const hits = glossary ? glossary.find(text) : [];
   let pos = 0;
   for (const hit of hits) {
     if (hit.start > pos) el.append(text.slice(pos, hit.start));
-    el.append(h('button.abbr', {
-      type: 'button',
+    // An inline span, not a button: a button would split the line's words when it reads
+    // right to left.
+    el.append(h('span.abbr', {
+      role: 'button', tabindex: 0,
       onclick: (e) => { e.stopPropagation(); showAbbreviation(hit.entry); },
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); showAbbreviation(hit.entry); } },
     }, text.slice(hit.start, hit.end)));
     pos = hit.end;
   }
@@ -284,12 +287,12 @@ export function glossaryText(text, glossary, tag = 'span') {
 
 export function showAbbreviation(entry) {
   const term = entry.terminology ? ` (${entry.terminology} terms)` : '';
-  dialog({ title: entry.abbreviation + term, body: h('p', { dir: 'auto' }, entry.meaning), buttons: [{ label: 'OK', value: true, primary: true }] });
+  dialog({ title: entry.abbreviation + term, body: h('p', { dir: dirFor(entry.meaning) }, entry.meaning), buttons: [{ label: 'OK', value: true, primary: true }] });
 }
 
 /** Text with search matches marked. */
 export function highlighted(text, toks) {
-  const el = h('span', { dir: 'auto' });
+  const el = h('span', { dir: dirFor(text) });
   let pos = 0;
   for (const [s, e] of highlightRanges(text, toks)) {
     if (s > pos) el.append(text.slice(pos, s));
@@ -304,10 +307,10 @@ export function highlighted(text, toks) {
 export function stepView(step, glossary, dimmed = false) {
   const rtl = isRtlText(step.text || step.label);
   return h('div.step', { class: dimmed ? 'dimmed' : '', dir: rtl ? 'rtl' : 'ltr' },
-    step.label.trim() ? h('span.step-label', { dir: 'auto' }, step.label) : null,
+    step.label.trim() ? h('span.step-label', { dir: dirFor(step.label) }, step.label) : null,
     h('div.step-body',
       step.text.trim() ? glossaryText(step.text, glossary, 'div') : null,
-      step.note.trim() ? h('div.step-note', { dir: 'auto' }, step.note) : null),
+      step.note.trim() ? h('div.step-note', { dir: dirFor(step.note) }, step.note) : null),
     step.stitchCount != null ? h('span.badge', `(${step.stitchCount})`) : null);
 }
 

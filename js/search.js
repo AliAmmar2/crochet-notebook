@@ -72,11 +72,10 @@ export function patternMatches(title, tags, toks) {
   return toks.every((t) => words.some((w) => w.startsWith(t)));
 }
 
-/** True when the first letter with a writing direction is right-to-left. */
+/** True when the text has any Arabic (or Hebrew) letter in it: such text reads right to left. */
 export function isRtlText(text) {
-  for (const ch of text || '') {
-    if (/[֐-ࣿיִ-﷿ﹰ-ﻼ]/.test(ch)) return true;
-    if (/\p{L}/u.test(ch)) return false;
-  }
-  return false;
+  return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(text || '');
 }
+
+/** dir for an element showing text: right to left when it has any Arabic, else automatic. */
+export const dirFor = (text) => (isRtlText(text) ? 'rtl' : 'auto');

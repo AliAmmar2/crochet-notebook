@@ -6,12 +6,16 @@
 // - The digits follow the keyboard in use when numbering starts (the first letter typed after
 //   the first number decides). After that every number keeps those digits, even when the
 //   writing switches language.
+// - A line with any Arabic in it reads right to left, even when it starts with English: an
+//   invisible right-to-left mark (U+200F) is kept at the start of such lines, and the box
+//   lays out each line by its own direction (CSS unicode-bidi: plaintext).
 
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const LATIN = /[A-Za-z\u00C0-\u024F]/;
-const NUM = /^([0-9]+|[\u0660-\u0669]+)- /;
+const RLM = '\u200F';
+const NUM = /^\u200F?([0-9]+|[\u0660-\u0669]+)- /;
 // A step that covers several rows: "5->7", "5 → 7", "5=>7" or "5-7" at the start of a line.
-const RANGE = /^([0-9]+|[\u0660-\u0669]+)(?:\s*(?:->|→|=>|←|<-)\s*|-)([0-9]+|[\u0660-\u0669]+)/;
+const RANGE = /^\u200F?([0-9]+|[\u0660-\u0669]+)(?:\s*(?:->|→|=>|←|<-)\s*|-)([0-9]+|[\u0660-\u0669]+)/;
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 const toArabic = (n) => String(n).replace(/\d/g, (d) => AR_DIGITS[d]);
@@ -54,10 +58,47 @@ function lineAt(v, pos) {
   return { start, end, text: v.slice(start, end) };
 }
 
-/** Adds automatic step numbers to a textarea. */
+/** The text with a right-to-left mark at the start of every line that has Arabic in it. */
+export function withLineDirections(text) {
+  return text.split('\n').map((l) => {
+    const has = l.startsWith(RLM);
+    const arabic = ARABIC.test(l);
+    if (arabic && !has) return RLM + l;
+    if (!arabic && has) return l.replace(/^\u200F+/, '');
+    return l;
+  }).join('\n');
+}
+
+/** Adds automatic step numbers and right-to-left lines to a textarea. */
 export function stepNumbers(ta) {
   let busy = false;
+  if (ta.value !== withLineDirections(ta.value)) ta.value = withLineDirections(ta.value);
   let prev = ta.value;
+
+  /** Adds or removes the right-to-left mark on lines whose language changed, keeping the caret. */
+  function fixDirections() {
+    const v = ta.value;
+    const edits = [];
+    let at = 0;
+    for (const l of v.split('\n')) {
+      const has = l.startsWith(RLM);
+      const arabic = ARABIC.test(l);
+      if (arabic && !has) edits.push([at, at, RLM]);
+      else if (!arabic && has) edits.push([at, at + 1, '']);
+      at += l.length + 1;
+    }
+    if (!edits.length) return;
+    let a = ta.selectionStart;
+    let b = ta.selectionEnd;
+    for (const [s0, e0, t] of edits.reverse()) {
+      const d = t.length - (e0 - s0);
+      put(t, s0, e0, null);
+      if (s0 <= a) a = Math.max(s0, a + d);
+      if (s0 <= b) b = Math.max(s0, b + d);
+    }
+    ta.setSelectionRange(a, b);
+    prev = ta.value;
+  }
 
   // Inserts text in place of start..end the way typing does, so Undo still works.
   function put(text, start, end, caret) {
@@ -85,7 +126,7 @@ export function stepNumbers(ta) {
     for (; i < lines.length; i++) {
       const m = NUM.exec(lines[i]);
       if (!m) break;
-      out.push(stepLabel(n + i, isArabicNum(m[1])) + lines[i].slice(m[0].length));
+      out.push((lines[i].startsWith(RLM) ? RLM : '') + stepLabel(n + i, isArabicNum(m[1])) + lines[i].slice(m[0].length));
     }
     if (!i) return;
     const oldLen = lines.slice(0, i).join('\n').length;
@@ -125,6 +166,7 @@ export function stepNumbers(ta) {
     put(`\n${label}`, pos, posEnd, pos + 1 + label.length);
     const after = lineAt(ta.value, ta.selectionStart).end;
     renumberAfter(after, n + 1);
+    fixDirections();
   });
 
   ta.addEventListener('input', (e) => {
@@ -138,6 +180,7 @@ export function stepNumbers(ta) {
       const label = stepLabel(1, lastScript(v) === 'ar');
       const caret = ta.selectionStart + label.length;
       put(label, 0, 0, caret);
+      fixDirections();
       return;
     }
     // The first letter after a number: match the number's digits to the keyboard in use.
@@ -150,12 +193,15 @@ export function stepNumbers(ta) {
         const script = lastScript(rest);
         if (script && (script === 'ar') !== isArabicNum(m[1])) {
           const label = stepLabel(parseNum(m[1]), script === 'ar');
-          const caret = line.start + label.length + rest.length;
-          put(label, line.start, line.start + m[0].length, caret);
+          const lead = line.text.startsWith(RLM) ? 1 : 0;
+          const caret = line.start + lead + label.length + rest.length;
+          put(label, line.start + lead, line.start + m[0].length, caret);
+          fixDirections();
           return;
         }
       }
     }
-    prev = v;
+    fixDirections();
+    prev = ta.value;
   });
 }

@@ -1,6 +1,7 @@
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, logoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { parse } from '../parser.js';
+import { dirFor } from '../search.js';
 import {
   newDoc, newSection, newStep, newId, isBlank, formatHook, linkTargets, sectionById,
   removeSection, insertParsed, toFreeText, pagesOf, picturesOf, coverPhoto, isPageOnly,
@@ -51,11 +52,11 @@ export async function editorScreen(root, id, freeText) {
   const field = (label, input) => h('label.field', h('span.field-label', label), input);
 
   function textInput(obj, key, attrs = {}) {
-    return h('input', { type: 'text', value: obj[key] ?? '', dir: 'auto', ...attrs, oninput: (e) => { obj[key] = e.target.value; changed(); } });
+    return h('input', { type: 'text', value: obj[key] ?? '', dir: dirFor(obj[key]), ...attrs, oninput: (e) => { obj[key] = e.target.value; e.target.dir = dirFor(e.target.value); changed(); } });
   }
 
   function textArea(obj, key, attrs = {}) {
-    return autoGrow(h('textarea', { value: obj[key] ?? '', dir: 'auto', rows: 2, ...attrs, oninput: (e) => { obj[key] = e.target.value; changed(); } }));
+    return autoGrow(h('textarea', { value: obj[key] ?? '', dir: dirFor(obj[key]), rows: 2, ...attrs, oninput: (e) => { obj[key] = e.target.value; e.target.dir = dirFor(e.target.value); changed(); } }));
   }
 
   function categorySelect() {
