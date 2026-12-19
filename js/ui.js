@@ -299,9 +299,24 @@ export function linkified(text) {
   return out;
 }
 
-/** Text with known abbreviations underlined (tapping one shows its meaning) and links. */
+/** Text with known abbreviations underlined (tapping one shows its meaning), links, and
+ *  #words# in bold. A line that starts with #Title# is shown as a title. */
 export function glossaryText(text, glossary, tag = 'span') {
   const el = h(tag, { dir: dirFor(text) });
+  if (/^\u200F?\s*#[^#\n]+#/.test(text)) el.classList.add('text-title');
+  let pos = 0;
+  for (const m of text.matchAll(/#([^#\n]+)#/g)) {
+    if (m.index > pos) appendRich(el, text.slice(pos, m.index), glossary);
+    const b = h('strong');
+    appendRich(b, m[1], glossary);
+    el.append(b);
+    pos = m.index + m[0].length;
+  }
+  if (pos < text.length) appendRich(el, text.slice(pos), glossary);
+  return el;
+}
+
+function appendRich(el, text, glossary) {
   const links = linkRanges(text);
   const inLink = (a, b) => links.some((r) => a < r.end && b > r.start);
   const marks = [
@@ -322,7 +337,6 @@ export function glossaryText(text, glossary, tag = 'span') {
     pos = hit.end;
   }
   if (pos < text.length) el.append(text.slice(pos));
-  return el;
 }
 
 export function showAbbreviation(entry) {

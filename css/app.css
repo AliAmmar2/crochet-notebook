@@ -437,3 +437,9 @@ a.link { color: var(--primary); text-decoration: underline; text-underline-offse
 .source-rows { display: flex; flex-direction: column; gap: 8px; }
 .source-row { display: flex; align-items: center; gap: 4px; }
 .source-row input { flex: 1; min-width: 0; }
+
+/* #Title# lines in free text */
+.text-title { margin-top: 14px; }
+.text-title:first-child { margin-top: 0; }
+.text-title > strong:first-child { color: var(--primary); font-size: 1.08em; }
+.part strong, .free strong { font-weight: 700; }

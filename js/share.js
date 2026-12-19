@@ -125,7 +125,12 @@ function textLines(doc, categoryName) {
   if (p.isFreeText) {
     if (p.body.trim()) {
       lines.push({ text: '', size: 30, gap: 10 });
-      for (const l of p.body.trimEnd().split('\n')) add(l);
+      for (const l of p.body.trimEnd().split('\n')) {
+        // #Title# lines are drawn bold; other #words# just lose their # marks.
+        const title = /^\u200F?\s*#[^#\n]+#/.test(l);
+        const text = l.replace(/#([^#\n]+)#/g, '$1');
+        if (title) add(text, 32, { bold: true, gap: 14 }); else add(text);
+      }
     }
   } else {
     for (const s of doc.sections) {

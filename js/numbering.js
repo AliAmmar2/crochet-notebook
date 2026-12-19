@@ -9,6 +9,8 @@
 // - A line with any Arabic in it reads right to left, even when it starts with English: an
 //   invisible right-to-left mark (U+200F) is kept at the start of such lines, and the box
 //   lays out each line by its own direction (CSS unicode-bidi: plaintext).
+// - A line that starts with #Title# is a title: it gets no number, and the steps after it
+//   start again at 1. (#words# anywhere else just shows those words in bold.)
 
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const LATIN = /[A-Za-z\u00C0-\u024F]/;
@@ -18,6 +20,8 @@ const NUM = /^\u200F?([0-9]+|[\u0660-\u0669]+)\s*-(?!\s*>)(?![0-9\u0660-\u0669])
 // A step that covers several rows, at the start of a line: "5->7", "5 - > 7", "5- >7",
 // "5 → 7", "5=>7" or "5-7".
 const RANGE = /^\u200F?([0-9]+|[\u0660-\u0669]+)(?:\s*(?:-\s*>|→|=\s*>|←|<\s*-)\s*|-)([0-9]+|[\u0660-\u0669]+)/;
+// A title line: "#Head#" at the start, maybe followed by normal text ("#Head# make 2").
+export const TITLE = /^\u200F?\s*#[^#\n]+#/;
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 const toArabic = (n) => String(n).replace(/\d/g, (d) => AR_DIGITS[d]);
@@ -159,9 +163,14 @@ export function stepNumbers(ta) {
 
     // The next number follows this line's (or the nearest numbered line above), so after
     // "5->7 …" comes 8.
-    let last = lastNumber(line.text.slice(0, Math.max(pos - line.start, 0)) || line.text);
+    // A title (this line or the nearest one above) starts the count again at 1.
+    let last = TITLE.test(line.text) ? 0 : lastNumber(line.text.slice(0, Math.max(pos - line.start, 0)) || line.text);
     if (last == null) {
-      for (const l of v.slice(0, line.start).split('\n').reverse()) { last = lastNumber(l); if (last != null) break; }
+      for (const l of v.slice(0, line.start).split('\n').reverse()) {
+        if (TITLE.test(l)) { last = 0; break; }
+        last = lastNumber(l);
+        if (last != null) break;
+      }
     }
     const n = (last ?? 0) + 1;
     const textOfLine = m ? line.text.slice(m[0].length) : line.text;
@@ -181,7 +190,7 @@ export function stepNumbers(ta) {
     const typed = type.startsWith('insert') && type !== 'insertFromPaste' && type !== 'insertFromDrop';
     // The first letter in an empty box: number the first line.
     // (Not when it starts with a digit: then the user is writing their own number, e.g. 5->7.)
-    if (typed && !prev.trim() && v.trim() && !NUM.test(v) && !/^\s*[0-9\u0660-\u0669]/.test(v) && !v.startsWith('\n')) {
+    if (typed && !prev.trim() && v.trim() && !NUM.test(v) && !/^\s*[0-9\u0660-\u0669#]/.test(v) && !v.startsWith('\n')) {
       const label = stepLabel(1, lastScript(v) === 'ar');
       const caret = ta.selectionStart + label.length;
       put(label, 0, 0, caret);
