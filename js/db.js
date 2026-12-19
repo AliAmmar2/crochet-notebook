@@ -134,8 +134,6 @@ export async function deleteCategory(id) {
 }
 
 export const glossary = () => tx(['glossary'], 'readonly', (s) => all(s.glossary));
-export const saveGlossary = (g) => tx(['glossary'], 'readwrite', (s) => { s.glossary.put({ ...g, abbreviation: g.abbreviation.trim() }); });
-export const deleteGlossary = (id) => tx(['glossary'], 'readwrite', (s) => { s.glossary.delete(id); });
 
 // ---- Work mode ----
 

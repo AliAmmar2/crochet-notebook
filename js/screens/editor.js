@@ -7,7 +7,7 @@ import {
   removeSection, insertParsed, toFreeText, YARN_WEIGHTS, pagesOf, picturesOf, coverPhoto, isPageOnly,
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
-import { stepNumbers } from '../numbering.js';
+import { patternTextBox } from '../patternText.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
@@ -455,21 +455,20 @@ export async function editorScreen(root, id, freeText) {
       h('div.instructions-head', h('h2', 'Instructions'),
         !p.isFreeText ? h('button.text-btn', { type: 'button', onclick: () => pasteLines(null) }, icon('paste', 'small'), ' Paste or type many lines…') : null));
     if (p.isFreeText) {
-      const body = autoGrow(h('textarea.body-input', {
-        value: p.body, dir: 'auto', rows: 10, placeholder: 'Write the pattern any way you like, in English or Arabic.',
-        oninput: (e) => {
+      const body = patternTextBox(p.body, {
+        placeholder: 'Write the pattern any way you like, in English or Arabic.',
+        onChange: (text) => {
           const wasPageOnly = isPageOnly(doc);
-          p.body = e.target.value;
+          p.body = text;
           changed();
-          // Redraw (stitch names show or hide) after the step number has been added.
+          // Stitch names show or hide: redraw the editor and keep the place in the text.
           if (wasPageOnly !== isPageOnly(doc)) setTimeout(() => {
-            const field = main.querySelector('.body-input'); const pos = field.selectionStart;
+            const caret = main.querySelector('.pt-box')?.getCaret();
             render();
-            const again = main.querySelector('.body-input'); again.focus(); again.setSelectionRange(pos, pos);
+            main.querySelector('.pt-box')?.setCaret(caret);
           });
         },
-      }));
-      stepNumbers(body);
+      });
       instructions.append(body);
     } else {
       doc.sections.forEach((s, i) => instructions.append(partEditor(s, i)));

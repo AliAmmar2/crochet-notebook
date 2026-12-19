@@ -34,7 +34,6 @@ export function back() {
 async function route() {
   closeMenus();
   document.querySelectorAll('dialog.dialog').forEach((d) => { d.close(); d.remove(); });
-  document.querySelector('.viewer')?.remove();
   flushHook = null;
   if (leaveGuard) { const g = leaveGuard; leaveGuard = null; try { await g(); } catch (e) { console.error(e); } }
   const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
@@ -77,7 +76,7 @@ async function start() {
   sync.start();
   // Patterns changed by another device: show them, unless the user is editing or working.
   window.addEventListener('crochet-synced', () => {
-    if (/^#\/(?:p\/|trash)?$|^#\/p\/|^$/.test(location.hash) && !document.querySelector('dialog.dialog[open], .viewer, .menu')) {
+    if (/^#\/(?:p\/|trash)?$|^#\/p\/|^$/.test(location.hash) && !document.querySelector('dialog.dialog[open], .menu')) {
       const y = window.scrollY;
       route().then(() => window.scrollTo(0, y));
     }

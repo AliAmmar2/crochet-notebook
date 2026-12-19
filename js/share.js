@@ -4,6 +4,7 @@
 import * as db from './db.js';
 import { h, dialog, snackbar, loadImage } from './ui.js';
 import { isRtlText } from './search.js';
+import { displayLines, TITLE, BOLD } from './patternText.js';
 import { coverPhoto, pagesOf, picturesOf, formatHook, weightLabel, sectionById } from './model.js';
 
 const PAGE_W = 1240; // A4 at 150 dpi
@@ -125,11 +126,11 @@ function textLines(doc, categoryName) {
   if (p.isFreeText) {
     if (p.body.trim()) {
       lines.push({ text: '', size: 30, gap: 10 });
-      for (const l of p.body.trimEnd().split('\n')) {
-        // #Title# lines are drawn bold; other #words# just lose their # marks.
-        const title = /^\u200F?\s*#[^#\n]+#/.test(l);
-        const text = l.replace(/#([^#\n]+)#/g, '$1');
-        if (title) add(text, 32, { bold: true, gap: 14 }); else add(text);
+      for (const l of displayLines(p.body)) {
+        // Right to left, whatever the language. #Title# lines are drawn bold; other #words#
+        // just lose their # marks.
+        const text = l.replace(BOLD, '$1');
+        if (TITLE.test(l)) add(text, 32, { bold: true, gap: 14, rtl: true }); else add(text, 30, { rtl: true });
       }
     }
   } else {
@@ -168,8 +169,8 @@ function textPages(doc, categoryName, force = false) {
     pages.push(c);
     y = MARGIN;
   };
-  const draw = (text, size, bold, color) => {
-    const rtl = isRtlText(text);
+  const draw = (text, size, bold, color, forceRtl = false) => {
+    const rtl = forceRtl || isRtlText(text);
     const style = () => {
       ctx.font = `${bold ? '700 ' : ''}${size}px ${FONT}`;
       ctx.direction = rtl ? 'rtl' : 'ltr';
@@ -190,7 +191,7 @@ function textPages(doc, categoryName, force = false) {
   for (const l of lines) {
     y += l.gap || 0;
     if (!l.text.trim()) { y += Math.round(l.size * 0.8); continue; }
-    draw(l.text, l.size, l.bold, l.color);
+    draw(l.text, l.size, l.bold, l.color, l.rtl);
   }
   return pages;
 }

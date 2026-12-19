@@ -2,6 +2,10 @@ import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, logoImg, linkified, glossaryText, stepView } from '../ui.js';
 import { Glossary } from '../glossary.js';
 import { dirFor } from '../search.js';
+import { displayLines } from '../patternText.js';
+
+// Every line of a written pattern reads right to left, whatever its language.
+const rtlLine = (el) => { el.dir = 'rtl'; return el; };
 import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, isPageOnly, sectionById, duplicateDoc } from '../model.js';
 import { go, back } from '../app.js';
 
@@ -82,7 +86,7 @@ export async function detailScreen(root, id) {
   } else if (p.isFreeText) {
     const card = h('section.part');
     if (!p.body.trim()) card.append(h('div.muted', 'Nothing written yet. Tap ✎ to write the pattern.'));
-    else for (const line of p.body.trimEnd().split('\n')) card.append(line.trim() ? glossaryText(line, glossary, 'p') : h('div.blank-line'));
+    else for (const line of displayLines(p.body)) card.append(line.trim() ? rtlLine(glossaryText(line, glossary, 'p')) : h('div.blank-line'));
     content.append(card);
   } else {
     const single = doc.sections.length === 1 && !doc.sections[0].section.name.trim();

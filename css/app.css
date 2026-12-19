@@ -242,7 +242,6 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .instructions > * + * { margin-top: 12px; }
 .instructions-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .instructions-head h2 { margin: 0; font-size: 22px; }
-.body-input { min-height: 240px; }
 .part-edit { background: var(--low); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .part-edit-top { display: flex; gap: 4px; align-items: center; }
 .part-name-input { font-weight: 600; }
@@ -304,13 +303,6 @@ label.kind-option { display: block; cursor: pointer; }
 }
 .snackbar .text-btn { color: #7fe6df; }
 
-.viewer { position: fixed; inset: 0; z-index: 70; background: #000; display: flex; align-items: center; justify-content: center; }
-.viewer-img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.viewer .icon-btn { position: absolute; color: #fff; background: rgba(0, 0, 0, .4); }
-.viewer-close { top: calc(var(--safe-top) + 8px); right: 8px; }
-.viewer-prev { left: 8px; top: 50%; }
-.viewer-next { right: 8px; top: 50%; transform: rotate(180deg); }
-.viewer-caption { position: absolute; bottom: calc(var(--safe-bottom) + 16px); left: 0; right: 0; text-align: center; color: #fff; padding: 0 16px; }
 
 /* ---------- Work mode ---------- */
 .work-progress { position: sticky; top: calc(var(--safe-top) + 57px); z-index: 9; background: var(--bg); }
@@ -428,10 +420,6 @@ label.text-btn { cursor: pointer; }
 .cover-preview.logo-img { object-fit: contain; padding: 6px; box-sizing: border-box; background: #fff; }
 .cover-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 
-/* Each line of the pattern box takes its own direction (lines with Arabic start with a
-   right-to-left mark), so mixed lines read right to left. */
-.body-input { unicode-bidi: plaintext; text-align: start; }
-
 /* ---- Links ---- */
 a.link { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .source-rows { display: flex; flex-direction: column; gap: 8px; }
@@ -443,3 +431,18 @@ a.link { color: var(--primary); text-decoration: underline; text-underline-offse
 .text-title:first-child { margin-top: 0; }
 .text-title > strong:first-child { color: var(--primary); font-size: 1.08em; }
 .part strong, .free strong { font-weight: 700; }
+
+/* ---- The pattern text box (patternText.js) ---- */
+.pt-box {
+  min-height: 240px; padding: 12px 14px; border: 1px solid var(--outline); border-radius: 12px;
+  background: var(--lowest); color: var(--on-bg); outline: none; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere; text-align: right; -webkit-user-select: text; user-select: text;
+}
+.pt-box:focus { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.pt-box.empty::before { content: attr(data-placeholder); color: var(--outline); pointer-events: none; position: absolute; top: 12px; right: 14px; left: 14px; }
+.pt-box { position: relative; }
+.pt-line { min-height: 1.6em; }
+.pt-box strong { font-weight: 700; }
+.pt-title { margin-top: 10px; }
+.pt-title:first-child { margin-top: 0; }
+.pt-title > strong:first-child { color: var(--primary); }

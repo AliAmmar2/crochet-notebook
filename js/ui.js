@@ -239,32 +239,6 @@ export async function loadImage(file) {
   }
 }
 
-export function photoViewer(photos, index) {
-  let i = index;
-  const img = h('img.viewer-img', { alt: '' });
-  const caption = h('div.viewer-caption', { dir: 'auto' });
-  const show = () => {
-    photoUrl(photos[i].fileName).then((u) => { img.src = u || ''; });
-    caption.textContent = photos[i].caption || (photos.length > 1 ? `${i + 1} / ${photos.length}` : '');
-  };
-  const close = () => overlay.remove();
-  const overlay = h('div.viewer', { onclick: (e) => { if (e.target === overlay || e.target === img) close(); } },
-    iconButton('close', 'Close', close, 'viewer-close'),
-    photos.length > 1 ? iconButton('back', 'Previous', () => { i = (i - 1 + photos.length) % photos.length; show(); }, 'viewer-prev') : null,
-    photos.length > 1 ? iconButton('back', 'Next', () => { i = (i + 1) % photos.length; show(); }, 'viewer-next') : null,
-    img, caption);
-  let startX = null;
-  overlay.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX; }, { passive: true });
-  overlay.addEventListener('touchend', (e) => {
-    if (startX == null || photos.length < 2) return;
-    const dx = e.changedTouches[0].clientX - startX;
-    if (Math.abs(dx) > 50) { i = (i + (dx < 0 ? 1 : -1) + photos.length) % photos.length; show(); }
-    startX = null;
-  });
-  show();
-  document.body.append(overlay);
-}
-
 // ---- Web links in text ----
 const TLD = 'com|net|org|io|co|me|tv|app|ly|be|edu|gov|info|shop|store|blog|uk|us|ca|de|fr|ar|sa|eg|ae|jo|kw|qa|ma|tr|ru|in|au';
 const URL_RE = new RegExp(`(?:https?://|www\\.)[^\\s<>"]+|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${TLD})(?:/[^\\s<>"]*)?(?![\\w.-])`, 'gi');
@@ -303,7 +277,7 @@ export function linkified(text) {
  *  #words# in bold. A line that starts with #Title# is shown as a title. */
 export function glossaryText(text, glossary, tag = 'span') {
   const el = h(tag, { dir: dirFor(text) });
-  if (/^\u200F?\s*#[^#\n]+#/.test(text)) el.classList.add('text-title');
+  if (/^\s*#[^#\n]+#/.test(text)) el.classList.add('text-title');
   let pos = 0;
   for (const m of text.matchAll(/#([^#\n]+)#/g)) {
     if (m.index > pos) appendRich(el, text.slice(pos, m.index), glossary);

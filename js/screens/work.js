@@ -1,4 +1,5 @@
 import { dirFor } from '../search.js';
+import { displayLines } from '../patternText.js';
 import * as db from '../db.js';
 import { h, fill, icon, iconButton, topBar, menu, confirm, glossaryText, stepView, debounce, linkified } from '../ui.js';
 import { Glossary } from '../glossary.js';
@@ -123,9 +124,13 @@ export async function workScreen(root, id) {
   // ---- Free text: lines in large print, opening where you left off ----
   let lineEls = [];
   function renderFreeText() {
-    lineEls = doc.pattern.body.trimEnd().split('\n').map((line) => (line.trim()
-      ? glossaryText(line, glossary, 'p')
-      : h('div.blank-line')));
+    // Every line reads right to left, whatever its language.
+    lineEls = displayLines(doc.pattern.body).map((line) => {
+      if (!line.trim()) return h('div.blank-line');
+      const el = glossaryText(line, glossary, 'p');
+      el.dir = 'rtl';
+      return el;
+    });
     list.classList.add('free');
     fill(list, ...lineEls);
   }

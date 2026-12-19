@@ -1,6 +1,5 @@
 // Pattern documents in the same shape as the Android app's backup (PatternDoc):
 // { pattern, tags, hooks, yarns, photos, sections: [{ section, steps }], glossary }
-import { parse } from './parser.js';
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : fallbackUuid());
 
@@ -193,12 +192,6 @@ export function toFreeText(doc) {
   }
   const body = [doc.pattern.body, blocks.join('\n\n')].filter((t) => t.trim()).join('\n\n');
   return { ...doc, pattern: { ...doc.pattern, isFreeText: true, body }, sections: [] };
-}
-
-/** Splits free text into parts and steps, one step per line ("Head:" starts a part). */
-export function toStructured(doc) {
-  const starter = { ...doc, pattern: { ...doc.pattern, isFreeText: false, body: '' }, sections: [newSection(doc.pattern.id)] };
-  return insertParsed(starter, null, parse(doc.pattern.body));
 }
 
 /** Checkable steps in work mode; a "make 2" part has each step twice. */
