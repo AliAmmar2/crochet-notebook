@@ -366,6 +366,31 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
 
   el.getCaret = caretNow;
   el.setCaret = (c) => { el.focus({ preventScroll: true }); placeCaret(c); };
+
+  // For the crochet keyboard (crochetKeys.js): type, delete and Enter like the real keys.
+  const keepInView = () => {
+    const sel = window.getSelection();
+    const node = sel?.rangeCount ? sel.anchorNode : null;
+    const line = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.pt-line');
+    line?.scrollIntoView({ block: 'nearest' });
+  };
+  el.typeText = (text) => {
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    document.execCommand('insertText', false, text); // fires input, which tidies the line
+    keepInView();
+  };
+  el.pressBackspace = () => {
+    if (!backspaceNumber()) document.execCommand('delete');
+    keepInView();
+  };
+  el.pressEnter = () => { enter(); keepInView(); };
+  /** Deletes the one character before the caret (no step-number rule). */
+  el.deleteChar = () => { document.execCommand('delete'); };
+  /** The text of the caret's line before the caret. */
+  el.lineBeforeCaret = () => {
+    const c = caretNow();
+    return c ? (lines[c.line] || '').slice(0, c.off) : '';
+  };
   drawAll();
   return el;
 }

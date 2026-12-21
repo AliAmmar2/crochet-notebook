@@ -446,3 +446,30 @@ a.link { color: var(--primary); text-decoration: underline; text-underline-offse
 .pt-title { margin-top: 10px; }
 .pt-title:first-child { margin-top: 0; }
 .pt-title > strong:first-child { color: var(--primary); }
+
+/* ---- The crochet keyboard (crochetKeys.js) ---- */
+.ck-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 65;
+  background: var(--container); border-top: 1px solid var(--outline-variant);
+  padding: 6px 6px calc(var(--safe-bottom) + 6px);
+  display: flex; flex-direction: column; gap: 6px;
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+.ck-panel[hidden], .ck-bar[hidden] { display: none; }
+.ck-words { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.ck-row { display: grid; gap: 5px; }
+.ck-numbers { grid-template-columns: repeat(10, 1fr); }
+.ck-symbols { grid-template-columns: repeat(8, 1fr); }
+.ck-bottom { grid-template-columns: 1.4fr 4fr 1.2fr 1.2fr; }
+.ck-key {
+  min-height: 42px; border: 0; border-radius: 8px; padding: 0 6px;
+  background: var(--lowest); color: var(--on-bg); font: inherit; font-size: 18px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .18); cursor: pointer;
+}
+.ck-key:active { background: var(--high); }
+.ck-word { font-size: 17px; padding: 0 12px; background: var(--primary-container); color: var(--on-primary-container); }
+.ck-space { font-size: 14px; color: var(--on-variant); }
+.ck-fn, .ck-switch { background: var(--high); font-size: 16px; font-weight: 600; }
+.ck-enter { background: var(--primary); color: var(--on-primary); }
+.ck-bar { position: fixed; left: 0; right: 0; z-index: 65; display: flex; justify-content: flex-end; padding: 4px 8px; pointer-events: none; }
+.ck-back { pointer-events: auto; min-height: 36px; background: var(--primary); color: var(--on-primary); font-size: 14px; font-weight: 600; border-radius: 18px; padding: 0 14px; display: inline-flex; align-items: center; gap: 4px; }

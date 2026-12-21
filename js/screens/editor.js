@@ -8,6 +8,7 @@ import {
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
 import { patternTextBox } from '../patternText.js';
+import { attachCrochetKeys } from '../crochetKeys.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
@@ -469,6 +470,9 @@ export async function editorScreen(root, id, freeText) {
           });
         },
       });
+      // One crochet keyboard at a time: the editor redraws itself now and then.
+      document.querySelectorAll('.ck-panel, .ck-bar').forEach((el) => el.remove());
+      attachCrochetKeys(body);
       instructions.append(body);
     } else {
       doc.sections.forEach((s, i) => instructions.append(partEditor(s, i)));

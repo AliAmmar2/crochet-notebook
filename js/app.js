@@ -33,6 +33,9 @@ export function back() {
 
 async function route() {
   closeMenus();
+  // The crochet keyboard belongs to the editor only.
+  document.querySelectorAll('.ck-panel, .ck-bar').forEach((el) => el.remove());
+  document.body.style.paddingBottom = '';
   document.querySelectorAll('dialog.dialog').forEach((d) => { d.close(); d.remove(); });
   flushHook = null;
   if (leaveGuard) { const g = leaveGuard; leaveGuard = null; try { await g(); } catch (e) { console.error(e); } }
