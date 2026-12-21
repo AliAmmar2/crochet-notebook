@@ -8,8 +8,11 @@ import { h, icon } from './ui.js';
 // MAX_WORDS of them.
 const WORDS = ['تزايد', 'تناقص', 'حشو', 'دائرة', 'Bloop', 'سلسلة', 'غرزة', 'منزلقة', 'عامود'];
 const MAX_WORDS = 15;
+// The other keys sit where the iPhone's own 123 keyboard has them: numbers on top, "-" first
+// and the brackets in the second row, "#" where its #+= key is, the comma in the middle of
+// the third row, delete at its right, then ABC, space and return along the bottom.
 const NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
-const SYMBOLS = ['(', ')', 'x', ',', '-', '+', '>', '#'];
+const ROW2 = ['-', '+', 'x', '>', '(', ')'];
 
 /** Adds the crochet keyboard to a pattern box made by patternTextBox(). */
 export function attachCrochetKeys(box) {
@@ -21,12 +24,13 @@ export function attachCrochetKeys(box) {
   // caret stays where it is. Delete repeats while held.
   const key = (label, cls, act, { repeat = false, aria } = {}) => {
     const b = h(`button.ck-key${cls}`, { type: 'button', tabindex: -1, 'aria-label': aria || null }, label);
+    const run = () => { act(); keepCaretVisible(); };
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      act();
+      run();
       if (repeat) {
         stopRepeat();
-        repeatTimer = setTimeout(() => { repeatTimer = setInterval(act, 80); }, 450);
+        repeatTimer = setTimeout(() => { repeatTimer = setInterval(run, 80); }, 450);
       }
     });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => b.addEventListener(t, stopRepeat));
@@ -52,12 +56,15 @@ export function attachCrochetKeys(box) {
   const panel = h('div.ck-panel', { hidden: true, role: 'group', 'aria-label': 'Crochet keyboard' },
     h('div.ck-words', { dir: 'rtl' }, WORDS.slice(0, MAX_WORDS).map((w) => key(w, '.ck-word', () => typeWord(w)))),
     h('div.ck-row.ck-numbers', NUMBERS.map((n) => key(n, '', () => box.typeText(n)))),
-    h('div.ck-row.ck-symbols', SYMBOLS.map((s) => key(s, '', () => typeSymbol(s)))),
+    h('div.ck-row.ck-row2', ROW2.map((s) => key(s, '', () => typeSymbol(s)))),
+    h('div.ck-row.ck-row3',
+      key('#', '.ck-fn', () => typeSymbol('#'), { aria: 'Title mark #' }),
+      key(',', '', () => typeSymbol(','), { aria: 'Comma' }),
+      key('⌫', '.ck-fn', () => box.pressBackspace(), { repeat: true, aria: 'Delete' })),
     h('div.ck-row.ck-bottom',
-      key('ABC', '.ck-switch', () => switchTo('normal'), { aria: 'Normal keyboard' }),
+      key('ABC', '.ck-fn', () => switchTo('normal'), { aria: 'Normal keyboard' }),
       key('space', '.ck-space', () => box.typeText(' '), { aria: 'Space' }),
-      key('⌫', '.ck-fn', () => box.pressBackspace(), { repeat: true, aria: 'Delete' }),
-      key('↵', '.ck-fn.ck-enter', () => box.pressEnter(), { aria: 'New line' })));
+      key('return', '.ck-enter', () => box.pressEnter(), { aria: 'New line' })));
 
   const bar = h('div.ck-bar', { hidden: true },
     key([icon('edit', 'small'), ' Crochet keys'], '.ck-back', () => switchTo('crochet'), { aria: 'Crochet keyboard' }));
@@ -71,7 +78,32 @@ export function attachCrochetKeys(box) {
     const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
     bar.style.top = `${Math.max(0, bottom - bar.offsetHeight)}px`;
   };
-  vv?.addEventListener('resize', placeBar);
+
+  /** Scrolls the page so the line being written is above whichever keyboard is showing
+   *  (and below the top bar). */
+  function keepCaretVisible() {
+    if (document.activeElement !== box) return;
+    const sel = window.getSelection();
+    if (!sel?.rangeCount) return;
+    let rect = sel.getRangeAt(0).getClientRects()[0];
+    if (!rect || (!rect.height && !rect.top)) {
+      const n = sel.anchorNode;
+      const line = (n?.nodeType === Node.ELEMENT_NODE ? n : n?.parentElement)?.closest('.pt-line, .pt-box');
+      rect = line?.getBoundingClientRect();
+    }
+    if (!rect) return;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const covered = mode === 'crochet' && !panel.hidden ? panel.offsetHeight : (!bar.hidden ? bar.offsetHeight : 0);
+    const bottomLimit = viewBottom - covered - 12;
+    const topLimit = viewTop + (document.querySelector('.topbar')?.offsetHeight || 0) + 8;
+    if (rect.bottom > bottomLimit) window.scrollBy(0, rect.bottom - bottomLimit);
+    else if (rect.top < topLimit) window.scrollBy(0, rect.top - topLimit);
+  }
+  // Keyboards slide in: check again as they settle.
+  const settleView = () => { [0, 120, 350, 700].forEach((ms) => setTimeout(() => { placeBar(); keepCaretVisible(); }, ms)); };
+  const onViewport = () => { placeBar(); keepCaretVisible(); };
+  vv?.addEventListener('resize', onViewport);
   vv?.addEventListener('scroll', placeBar);
 
   function apply() {
@@ -84,7 +116,7 @@ export function attachCrochetKeys(box) {
     panel.hidden = mode !== 'crochet';
     bar.hidden = mode !== 'normal';
     document.body.style.paddingBottom = mode === 'crochet' ? `${panel.offsetHeight + 8}px` : '';
-    placeBar();
+    settleView();
   }
 
   function hide() {
@@ -98,7 +130,7 @@ export function attachCrochetKeys(box) {
     hide();
     panel.remove();
     bar.remove();
-    vv?.removeEventListener('resize', placeBar);
+    vv?.removeEventListener('resize', onViewport);
     vv?.removeEventListener('scroll', placeBar);
   }
 
