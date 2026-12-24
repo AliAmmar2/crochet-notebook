@@ -148,5 +148,4 @@ export function attachCrochetKeys(box) {
   apply();
   box.addEventListener('focus', show);
   box.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== box) hide(); }, 150));
-  box.crochetKeys = { remove };
 }

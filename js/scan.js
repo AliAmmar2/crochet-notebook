@@ -1,6 +1,6 @@
 // Page scanner: drag 4 corners onto the paper, then the page is straightened and cleaned up
 // (white paper, dark ink, shadows evened out). Everything runs on the phone; nothing is sent.
-import { h, icon, iconButton, loadImage } from './ui.js';
+import { h, icon, iconButton, loadImage, scaledCanvas } from './ui.js';
 
 const MAX_SOURCE = 3000; // longest side of the photo we work on (iPhone canvases are limited)
 const MAX_OUTPUT = 2800; // longest side of a finished page
@@ -55,12 +55,7 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
       busy('Opening the photo…');
       await nextFrame();
       try {
-        const bitmap = await loadImage(f);
-        const scale = Math.min(1, MAX_SOURCE / Math.max(bitmap.width, bitmap.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(bitmap.width * scale);
-        canvas.height = Math.round(bitmap.height * scale);
-        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const canvas = scaledCanvas(await loadImage(f), MAX_SOURCE);
         src = { canvas, w: canvas.width, h: canvas.height };
       } catch {
         busy("Couldn't open that picture.");
@@ -132,7 +127,6 @@ export function scanPages(file, { camera = false, fullFrame = false } = {}) {
         handles.forEach((c, i) => { c.setAttribute('cx', pts[i][0]); c.setAttribute('cy', pts[i][1]); });
       };
       draw();
-      showCorners.redraw = draw;
 
       // Dragging: grab the nearest handle (within reach), move it; a magnifier shows the spot.
       let active = -1;

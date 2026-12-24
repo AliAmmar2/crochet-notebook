@@ -1,9 +1,8 @@
 import { dirFor } from '../search.js';
-import { displayLines } from '../patternText.js';
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, confirm, glossaryText, stepView, debounce, linkified } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, confirm, patternLines, stepView, debounce, linkified } from '../ui.js';
 import { Glossary } from '../glossary.js';
-import { workSteps, doneKey, sectionById, ordinal } from '../model.js';
+import { workSteps, doneKey, sectionById, sameAsText, ordinal } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
 
 const copyShown = new Map(); // part id → which copy ("1st of 2") is shown
@@ -94,7 +93,7 @@ export async function workScreen(root, id) {
             onclick: () => { copyShown.set(sid, i); renderSteps(); },
           }, `${ordinal(i + 1)} of ${q}${pt > 0 && pd === pt ? ' ✓' : ''}`))) : null,
           source ? h('div.link-note', icon('link', 'small'),
-            h('span', { dir: 'auto' }, `Same as ${source.section.name.trim() || 'another part'}${s.section.linkNote.trim() ? ` — ${s.section.linkNote}` : ''}`)) : null,
+            h('span', { dir: 'auto' }, sameAsText(source, s.section))) : null,
           s.section.notes.trim() ? h('div.prewrap', { dir: dirFor(s.section.notes) }, linkified(s.section.notes)) : null));
       }
       for (const ws of all.filter((x) => x.copyIndex === shown)) {
@@ -124,13 +123,7 @@ export async function workScreen(root, id) {
   // ---- Free text: lines in large print, opening where you left off ----
   let lineEls = [];
   function renderFreeText() {
-    // Every line reads right to left, whatever its language.
-    lineEls = displayLines(doc.pattern.body).map((line) => {
-      if (!line.trim()) return h('div.blank-line');
-      const el = glossaryText(line, glossary, 'p');
-      el.dir = 'rtl';
-      return el;
-    });
+    lineEls = patternLines(doc.pattern.body, glossary);
     list.classList.add('free');
     fill(list, ...lineEls);
   }

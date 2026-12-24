@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, snackbar, highlighted, photoImg, logoImg, storePickedImage, isFreshCameraPhoto } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, askText, snackbar, highlighted, photoImg, logoImg, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { tokens as searchTokens, dirFor, patternMatches, matches } from '../search.js';
 import { formatHook, YARN_WEIGHTS, coverPhoto, newDoc, newId } from '../model.js';
 import { go } from '../app.js';
@@ -119,7 +119,7 @@ export async function listScreen(root) {
       role: 'button', tabindex: 0, style: `--tint: var(--tint-${catIndex.has(p.categoryId) ? catIndex.get(p.categoryId) % 6 : tintOf(p.id)})`,
       onclick: () => { if (el.dataset.swiped) return; state.scroll = window.scrollY; go(`#/p/${p.id}`); },
     },
-    cover ? photoImg(cover.fileName, 'thumb') : logoImg('thumb'),
+    cover ? photoImg(cover.fileName, 'thumb') : logoImg('thumb', true),
     h('div.card-text',
       h('div.card-title', highlighted(title, toks)),
       meta ? h('div.card-meta', meta) : null,
@@ -259,16 +259,11 @@ async function newPattern() {
 
 /** A new pattern made of its pages: asks for a title, keeps the pictures, opens it. */
 async function patternFromPages(files) {
-  const input = h('input', { type: 'text', dir: 'auto', placeholder: 'e.g. Bunny Amigurumi', 'aria-label': 'Title' });
-  const ok = await dialog({
-    title: files.length > 1 ? `Name this pattern (${files.length} pages)` : 'Name this pattern',
-    body: input,
-    buttons: [{ label: 'Cancel', value: false }, { label: 'Create', value: true, primary: true }],
-    onOpen: () => input.focus(),
-  });
-  if (!ok) return;
-  const doc = newDoc(Date.now(), true);
-  doc.pattern.title = input.value.trim();
+  const title = await askText(files.length > 1 ? `Name this pattern (${files.length} pages)` : 'Name this pattern',
+    { placeholder: 'e.g. Bunny Amigurumi', okLabel: 'Create' });
+  if (title === null) return;
+  const doc = newDoc(Date.now());
+  doc.pattern.title = title;
   let failed = 0;
   for (const f of files) {
     try {

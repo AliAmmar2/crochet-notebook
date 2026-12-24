@@ -22,11 +22,9 @@ const D = '[0-9\\u0660-\\u0669\\u06F0-\\u06F9]+';
 // Digits at the start of a line are the step number: "3", "3-", "3->5", "3 - > 5", "3-5".
 const PREFIX = new RegExp(`^(\\s*)(${D})(?:(\\s*(?:-\\s*>|→|=\\s*>)\\s*|-)(${D}))?`);
 // A numbered step: "٣- text", "٣-text", "٣ - text" (not a range).
-const NUM = new RegExp(`^\\s*(${D})\\s*-(?!\\s*>)(?![0-9\\u0660-\\u0669\\u06F0-\\u06F9])[ \\t]*`);
-const RANGE = new RegExp(`^\\s*(${D})(?:\\s*(?:-\\s*>|→|=\\s*>)\\s*|-)(${D})`);
-// The same, with every part captured, for renumbering: lead, first, arrow, last.
-const RANGE_PARTS = new RegExp(`^(\\s*)(${D})(\\s*(?:-\\s*>|→|=\\s*>)\\s*|-)(${D})`);
-const NUM_PARTS = new RegExp(`^(\\s*)(${D})`);
+const NUM = new RegExp(`^(\\s*)(${D})\\s*-(?!\\s*>)(?![0-9\\u0660-\\u0669\\u06F0-\\u06F9])[ \\t]*`);
+// A step for several rows; its parts are lead, first, arrow, last.
+const RANGE = new RegExp(`^(\\s*)(${D})(\\s*(?:-\\s*>|→|=\\s*>)\\s*|-)(${D})`);
 export const TITLE = /^\s*#[^#\n]+#/;
 export const BOLD = /#([^#\n]+)#/g;
 
@@ -47,7 +45,7 @@ export function renumber(lines) {
   let next = null;
   return lines.map((l) => {
     if (TITLE.test(l)) { next = null; return l; }
-    const r = RANGE_PARTS.exec(l);
+    const r = RANGE.exec(l);
     if (r) {
       const first = parseNum(r[2]);
       const start = next ?? first;
@@ -55,11 +53,11 @@ export function renumber(lines) {
       next = end + 1;
       return r[1] + toArabic(start) + r[3] + toArabic(end) + l.slice(r[0].length);
     }
-    if (!NUM.exec(l)) return l;
-    const m = NUM_PARTS.exec(l);
+    const m = NUM.exec(l);
+    if (!m) return l;
     const start = next ?? parseNum(m[2]);
     next = start + 1;
-    return m[1] + toArabic(start) + l.slice(m[0].length);
+    return m[1] + toArabic(start) + l.slice(m[1].length + m[2].length);
   });
 }
 
@@ -68,9 +66,9 @@ function nextNumber(lines, i) {
   for (let j = i; j >= 0; j--) {
     if (TITLE.test(lines[j])) return 1;
     const r = RANGE.exec(lines[j]);
-    if (r) return Math.max(parseNum(r[1]), parseNum(r[2])) + 1;
+    if (r) return Math.max(parseNum(r[2]), parseNum(r[4])) + 1;
     const m = NUM.exec(lines[j]);
-    if (m) return parseNum(m[1]) + 1;
+    if (m) return parseNum(m[2]) + 1;
   }
   return 1;
 }
@@ -159,7 +157,6 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
   el.dataset.placeholder = placeholder;
 
   let lines = (initial || '').split('\n').map(normalizeLine);
-  if (lines.length === 1 && !lines[0]) lines = [''];
   let composing = false;
 
   const textOf = () => lines.join('\n');
@@ -345,11 +342,10 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
       settle({ lines: ls, caret: { line: i + 1, off: 0 } }, { force: true });
       return;
     }
-    const pre = PREFIX.exec(cur);
-    const preLen = pre ? (NUM.exec(cur)?.[0].length ?? RANGE.exec(cur)?.[0].length ?? 0) : 0;
-    if (off <= preLen && cur.trim() && preLen > 0) {
+    const step = num || RANGE.exec(cur);
+    if (step && off <= step[0].length) {
       // Enter in front of a step's text: an empty step goes above it.
-      const n = parseNum((NUM.exec(cur) || RANGE.exec(cur))[1]);
+      const n = parseNum(step[2]);
       ls.splice(i, 0, stepLabel(n));
       settle({ lines: ls, caret: { line: i, off: stepLabel(n).length } }, { force: true, structural: true });
       return;

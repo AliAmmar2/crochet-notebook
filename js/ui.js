@@ -1,6 +1,8 @@
 // Small DOM helpers shared by the screens.
 import * as db from './db.js';
 import { highlightRanges, isRtlText, dirFor } from './search.js';
+import { newId } from './model.js';
+import { TITLE, BOLD, displayLines } from './patternText.js';
 
 /** h('div.card', { onclick }, 'text', child) */
 export function h(tag, attrs, ...children) {
@@ -47,20 +49,15 @@ const ICONS = {
   star: '<path d="m12 3.5 2.6 5.6 6 .6-4.5 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.5-4.1 6-.6z"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
   trash: '<path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13"/>',
-  up: '<path d="m6 15 6-6 6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   photo: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><circle cx="9" cy="10.5" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/>',
-  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
-  share: '<path d="M12 4v11M7.5 8.5 12 4l4.5 4.5M5 13v6.5h14V13"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   paste: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3.5h6V5M8.5 11h7M8.5 15h5"/>',
-  undo: '<path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/>',
   camera: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.4-2h5.6l1.4 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.3"/>',
   rotate: '<path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M17.5 3.5v4h-4"/>',
   cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/>',
-  scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
 };
 
 export function icon(name, cls = '') {
@@ -82,7 +79,7 @@ export function topBar({ back, backIcon = 'back', title, subtitle, actions = [] 
     h('div.topbar-actions', actions));
 }
 
-/** A popup menu anchored to a button. items: [{ label, onclick, danger?, checked? }] */
+/** A popup menu anchored to a button. items: [{ label, onclick, danger? }] */
 export function menu(anchor, items) {
   closeMenus();
   const r = anchor.getBoundingClientRect();
@@ -92,7 +89,7 @@ export function menu(anchor, items) {
       type: 'button',
       class: it.danger ? 'danger' : '',
       onclick: () => { closeMenus(); it.onclick(); },
-    }, it.checked != null ? h('span.menu-check', it.checked ? icon('check') : '') : null, it.label)));
+    }, it.label)));
   list.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
   list.style.visibility = 'hidden';
   document.body.append(backdrop, list);
@@ -146,6 +143,27 @@ export const confirm = (title, message, confirmLabel = 'OK', danger = false) => 
   buttons: [{ label: 'Cancel', value: false }, { label: confirmLabel, value: true, primary: !danger, danger }],
 });
 
+/** Asks for one line of text: the trimmed text, or null when cancelled. */
+export async function askText(title, { value = '', placeholder = 'Name', okLabel = 'OK' } = {}) {
+  const input = h('input', { type: 'text', value, dir: 'auto', placeholder, 'aria-label': title });
+  const ok = await dialog({
+    title, body: input,
+    buttons: [{ label: 'Cancel', value: false }, { label: okLabel, value: true, primary: true }],
+    onOpen: () => input.focus(),
+  });
+  return ok ? input.value.trim() : null;
+}
+
+/** Saves a file through the browser's download. */
+export function download(file) {
+  const url = URL.createObjectURL(file);
+  const a = h('a', { href: url, download: file.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 let snackTimer;
 /** A short message at the bottom, optionally with an action such as Undo. */
 export function snackbar(text, action) {
@@ -159,7 +177,7 @@ export function snackbar(text, action) {
 
 // ---- Photos: object URLs are cached per file name ----
 const urls = new Map();
-export async function photoUrl(fileName) {
+async function photoUrl(fileName) {
   if (!fileName) return null;
   if (urls.has(fileName)) return urls.get(fileName);
   const blob = await db.getPhoto(fileName);
@@ -169,22 +187,31 @@ export async function photoUrl(fileName) {
   return url;
 }
 
-/** The app logo, shown as the cover of patterns that have no cover photo. */
-export function logoImg(cls = '') {
-  return h('img', { class: `logo-img ${cls}`.trim(), src: 'icons/icon-512.png', alt: '', decoding: 'async' });
+/** The app logo, shown as the cover of patterns that have no cover photo (small: list size). */
+export function logoImg(cls = '', small = false) {
+  return h('img', { class: `logo-img ${cls}`.trim(), src: `icons/icon-${small ? 192 : 512}.png`, alt: '', decoding: 'async' });
+}
+
+export function photoImg(fileName, cls = '', loading = 'lazy') {
+  const img = h('img', { class: cls, alt: '', decoding: 'async', loading });
+  photoUrl(fileName).then((u) => { if (u) img.src = u; });
+  return img;
 }
 
 /** A picture shown at its full width and natural shape, nothing cropped. */
-export function fullPhoto(fileName, cls = '') {
-  const img = h('img', { class: `full-photo ${cls}`.trim(), alt: '', decoding: 'async' });
-  photoUrl(fileName).then((u) => { if (u) img.src = u; else img.classList.add('missing'); });
-  return img;
-}
+export const fullPhoto = (fileName, cls = '') => photoImg(fileName, `full-photo ${cls}`.trim(), 'eager');
 
-export function photoImg(fileName, cls = '') {
-  const img = h('img', { class: cls, alt: '', decoding: 'async', loading: 'lazy' });
-  photoUrl(fileName).then((u) => { if (u) img.src = u; else img.classList.add('missing'); });
-  return img;
+/** The picture on a canvas (white behind any transparency), at most max pixels on its longest side. */
+export function scaledCanvas(image, max) {
+  const scale = Math.min(1, max / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 /**
@@ -193,22 +220,10 @@ export function photoImg(fileName, cls = '') {
  * small writing in a pattern stays sharp.
  */
 export async function storePickedImage(file) {
-  const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-  const keep = /^image\/(jpeg|png)$/.test(file.type);
   const bitmap = await loadImage(file);
-  if (keep && Math.max(bitmap.width, bitmap.height) <= 4000) {
-    const name = `${id}.${file.type === 'image/png' ? 'png' : 'jpg'}`;
-    await db.putPhoto(name, file);
-    return name;
-  }
-  const max = 4000;
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92));
-  const name = `${id}.jpg`;
+  const keep = /^image\/(jpeg|png)$/.test(file.type) && Math.max(bitmap.width, bitmap.height) <= 4000;
+  const blob = keep ? file : await new Promise((r) => scaledCanvas(bitmap, 4000).toBlob(r, 'image/jpeg', 0.92));
+  const name = `${newId()}.${blob.type === 'image/png' ? 'png' : 'jpg'}`;
   await db.putPhoto(name, blob);
   return name;
 }
@@ -244,7 +259,7 @@ const TLD = 'com|net|org|io|co|me|tv|app|ly|be|edu|gov|info|shop|store|blog|uk|u
 const URL_RE = new RegExp(`(?:https?://|www\\.)[^\\s<>"]+|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${TLD})(?:/[^\\s<>"]*)?(?![\\w.-])`, 'gi');
 
 /** [{ start, end }] of web addresses in text (end exclusive), without trailing punctuation. */
-export function linkRanges(text) {
+function linkRanges(text) {
   const out = [];
   for (const m of (text || '').matchAll(URL_RE)) {
     let url = m[0];
@@ -262,14 +277,8 @@ function linkEl(url) {
 
 /** Text with web addresses turned into links that open in the browser. */
 export function linkified(text) {
-  const out = [];
-  let pos = 0;
-  for (const r of linkRanges(text)) {
-    if (r.start > pos) out.push(text.slice(pos, r.start));
-    out.push(linkEl(text.slice(r.start, r.end)));
-    pos = r.end;
-  }
-  if (pos < (text || '').length) out.push(text.slice(pos));
+  const out = document.createDocumentFragment();
+  appendRich(out, text || '');
   return out;
 }
 
@@ -277,9 +286,9 @@ export function linkified(text) {
  *  #words# in bold. A line that starts with #Title# is shown as a title. */
 export function glossaryText(text, glossary, tag = 'span') {
   const el = h(tag, { dir: dirFor(text) });
-  if (/^\s*#[^#\n]+#/.test(text)) el.classList.add('text-title');
+  if (TITLE.test(text)) el.classList.add('text-title');
   let pos = 0;
-  for (const m of text.matchAll(/#([^#\n]+)#/g)) {
+  for (const m of text.matchAll(BOLD)) {
     if (m.index > pos) appendRich(el, text.slice(pos, m.index), glossary);
     const b = h('strong');
     appendRich(b, m[1], glossary);
@@ -289,6 +298,14 @@ export function glossaryText(text, glossary, tag = 'span') {
   if (pos < text.length) appendRich(el, text.slice(pos), glossary);
   return el;
 }
+
+/** A written pattern as one element per line, each reading right to left whatever its language. */
+export const patternLines = (body, glossary) => displayLines(body).map((line) => {
+  if (!line.trim()) return h('div.blank-line');
+  const el = glossaryText(line, glossary, 'p');
+  el.dir = 'rtl';
+  return el;
+});
 
 function appendRich(el, text, glossary) {
   const links = linkRanges(text);
@@ -313,7 +330,7 @@ function appendRich(el, text, glossary) {
   if (pos < text.length) el.append(text.slice(pos));
 }
 
-export function showAbbreviation(entry) {
+function showAbbreviation(entry) {
   const term = entry.terminology ? ` (${entry.terminology} terms)` : '';
   dialog({ title: entry.abbreviation + term, body: h('p', { dir: dirFor(entry.meaning) }, entry.meaning), buttons: [{ label: 'OK', value: true, primary: true }] });
 }
@@ -355,7 +372,6 @@ export function debounce(fn, ms) {
   const d = (...args) => { clearTimeout(t); t = setTimeout(() => { t = null; fn(...args); }, ms); };
   /** Runs now if a call is waiting; otherwise does nothing. */
   d.flush = () => { if (t !== null) { clearTimeout(t); t = null; return fn(); } return undefined; };
-  d.cancel = () => { clearTimeout(t); t = null; };
   return d;
 }
 

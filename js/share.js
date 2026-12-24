@@ -2,10 +2,10 @@
 // pattern are drawn onto page images (so Arabic shows correctly everywhere), and the photos and
 // pattern pages follow. Everything is made on the phone.
 import * as db from './db.js';
-import { h, dialog, snackbar, loadImage } from './ui.js';
+import { h, dialog, download, snackbar, loadImage, scaledCanvas } from './ui.js';
 import { isRtlText } from './search.js';
 import { displayLines, TITLE, BOLD } from './patternText.js';
-import { coverPhoto, pagesOf, picturesOf, formatHook, weightLabel, sectionById } from './model.js';
+import { coverPhoto, pagesOf, picturesOf, formatHook, yarnText, sourcesOf, sameAsText, sectionById } from './model.js';
 
 const PAGE_W = 1240; // A4 at 150 dpi
 const PAGE_H = 1754;
@@ -52,23 +52,12 @@ export async function sharePattern(doc, categoryName) {
         primary: true,
         value: () => {
           if (canShare) navigator.share({ files, title: doc.pattern.title || 'Pattern' }).catch(() => {});
-          else download(files);
+          else files.forEach(download);
           return true;
         },
       },
     ],
   });
-}
-
-function download(files) {
-  for (const f of files) {
-    const url = URL.createObjectURL(f);
-    const a = h('a', { href: url, download: f.name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  }
 }
 
 const fileName = (title) => (title || 'Pattern').replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 80) || 'Pattern';
@@ -90,14 +79,7 @@ async function buildPages(doc, categoryName) {
 async function photoPage(name) {
   const blob = await db.getPhoto(name);
   if (!blob) return null;
-  const bitmap = await loadImage(blob);
-  const k = Math.min(1, MAX_PICTURE / Math.max(bitmap.width, bitmap.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bitmap.width * k); c.height = Math.round(bitmap.height * k);
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); // PNG transparency → white
-  ctx.drawImage(bitmap, 0, 0, c.width, c.height);
-  return toJpeg(c);
+  return toJpeg(scaledCanvas(await loadImage(blob), MAX_PICTURE));
 }
 
 async function toJpeg(canvas) {
@@ -115,10 +97,10 @@ function textLines(doc, categoryName) {
   const meta = [categoryName, doc.hooks.length ? `Hook ${doc.hooks.map(formatHook).join(', ')}` : null].filter(Boolean).join('  ·  ');
   if (meta) add(meta, 28, { color: '#3c5856' });
   for (const y of doc.yarns) {
-    const t = [y.brand, y.weight ? weightLabel(y.weight) : '', y.color, y.amount].filter((x) => x && x.trim()).join(' · ');
+    const t = yarnText(y);
     if (t) add(`Yarn: ${t}`, 28, { color: '#3c5856' });
   }
-  p.source.split('\n').map((l) => l.trim()).filter(Boolean).forEach((l, i) => add(i ? l : `Source: ${l}`, 28, { color: '#3c5856' }));
+  sourcesOf(p).forEach((l, i) => add(i ? l : `Source: ${l}`, 28, { color: '#3c5856' }));
   if (p.notes.trim()) {
     add('Notes', 34, { bold: true, gap: 24 });
     for (const l of p.notes.trimEnd().split('\n')) add(l);
@@ -140,7 +122,7 @@ function textLines(doc, categoryName) {
       if (!s.steps.length && !source && !sec.notes.trim()) continue;
       const name = sec.name.trim();
       if (name || sec.quantity > 1) add([name || 'Part', sec.quantity > 1 ? `(make ${sec.quantity})` : ''].filter(Boolean).join('  '), 34, { bold: true, gap: 28 });
-      if (source) add(`Same as ${source.section.name.trim() || 'another part'}${sec.linkNote.trim() ? ` — ${sec.linkNote.trim()}` : ''}`, 28, { color: '#3c5856' });
+      if (source) add(sameAsText(source, sec), 28, { color: '#3c5856' });
       if (sec.notes.trim()) for (const l of sec.notes.trimEnd().split('\n')) add(l, 28, { color: '#3c5856' });
       for (const st of s.steps) {
         add([st.label, st.text, st.stitchCount != null ? `(${st.stitchCount})` : ''].filter((x) => x && String(x).trim()).join('  '));

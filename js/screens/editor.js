@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, snackbar, photoImg, logoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, askText, snackbar, photoImg, logoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
 import { parse } from '../parser.js';
 import { dirFor } from '../search.js';
 import {
@@ -12,9 +12,9 @@ import { attachCrochetKeys } from '../crochetKeys.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
-/** id: an existing pattern's id, or null for a new one (freeText says which kind). */
-export async function editorScreen(root, id, freeText) {
-  let doc = id ? await db.getPattern(id) : newDoc(Date.now(), freeText);
+/** id: an existing pattern's id, or null for a new one (always free text). */
+export async function editorScreen(root, id) {
+  let doc = id ? await db.getPattern(id) : newDoc(Date.now());
   if (!doc) { back(); return; }
   let everSaved = !!id;
   let cats = await db.categories();
@@ -64,7 +64,7 @@ export async function editorScreen(root, id, freeText) {
     const sel = h('select', {
       onchange: async (e) => {
         if (e.target.value === '__new') {
-          const name = await askText('New category', 'Name');
+          const name = await askText('New category');
           if (name) {
             const c = { id: newId(), name, sortOrder: cats.length };
             await db.saveCategory(c);
@@ -507,14 +507,4 @@ export async function editorScreen(root, id, freeText) {
 
 function move(list, from, to) {
   list.splice(to, 0, list.splice(from, 1)[0]);
-}
-
-async function askText(title, label) {
-  const input = h('input', { type: 'text', dir: 'auto', 'aria-label': label, placeholder: label });
-  const ok = await dialog({
-    title, body: input,
-    buttons: [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }],
-    onOpen: () => input.focus(),
-  });
-  return ok ? input.value.trim() : '';
 }

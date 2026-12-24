@@ -45,10 +45,10 @@ async function route() {
   root.className = '';
   try {
     switch (screen) {
-      case '': case undefined: await listScreen(root); break;
+      case '': await listScreen(root); break;
       case 'p': await detailScreen(root, arg); break;
       case 'edit': await editorScreen(root, arg); break;
-      case 'new': await editorScreen(root, null, arg === 'free'); break;
+      case 'new': await editorScreen(root, null); break;
       case 'work': await workScreen(root, arg); break;
       case 'trash': await trashScreen(root); break;
       case 'settings': await settingsScreen(root); break;

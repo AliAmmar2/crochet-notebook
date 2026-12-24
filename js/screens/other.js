@@ -1,13 +1,13 @@
 import { dirFor } from '../search.js';
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, dialog, confirm, snackbar, fmtDate } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, dialog, confirm, askText, download, snackbar, fmtDate } from '../ui.js';
 import { writeZip, readZip } from '../zip.js';
 import { newId } from '../model.js';
 import { back, go } from '../app.js';
 import * as sync from '../sync.js';
 
 const DAY = 24 * 60 * 60 * 1000;
-export const TRASH_DAYS = 30;
+const TRASH_DAYS = 30;
 
 /** Deletes patterns that have been in the Trash for more than 30 days. */
 export async function purgeTrash() {
@@ -79,10 +79,7 @@ export async function settingsScreen(root) {
           if (e.name === 'AbortError') { busy(''); return; }
         }
       }
-      const a = h('a', { href: URL.createObjectURL(zip), download: fileName });
-      document.body.append(a);
-      a.click();
-      a.remove();
+      download(file);
       busy('');
     } catch (e) {
       busy(`Backup failed: ${e.message}`);
@@ -140,7 +137,7 @@ export async function settingsScreen(root) {
   const catList = h('div.cat-list', cats.map((c) => h('div.cat-row',
     h('span', { dir: dirFor(c.name) }, c.name),
     iconButton('edit', `Rename ${c.name}`, async () => {
-      const name = await askName('Rename category', c.name);
+      const name = await askText('Rename category', { value: c.name });
       if (name) { await db.saveCategory({ ...c, name }); settingsScreen(root); }
     }),
     iconButton('trash', `Delete ${c.name}`, async () => {
@@ -175,7 +172,7 @@ export async function settingsScreen(root) {
         h('button.text-btn', {
           type: 'button',
           onclick: async () => {
-            const name = await askName('New category', '');
+            const name = await askText('New category');
             if (name) { await db.saveCategory({ id: newId(), name, sortOrder: cats.length }); settingsScreen(root); }
           },
         }, icon('plus', 'small'), ' Add category')),
@@ -251,16 +248,6 @@ function syncCard(root) {
       }, 'Sign out')),
     h('p.hint', 'Changes sync by themselves while the app is open. If the same pattern was changed on two devices, the newer change is kept.'));
   return card;
-}
-
-async function askName(title, value) {
-  const input = h('input', { type: 'text', value, dir: 'auto', placeholder: 'Name' });
-  const ok = await dialog({
-    title, body: input,
-    buttons: [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }],
-    onOpen: () => input.focus(),
-  });
-  return ok ? input.value.trim() : '';
 }
 
 // ---------------- Help ----------------

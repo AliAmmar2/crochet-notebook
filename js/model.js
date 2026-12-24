@@ -21,7 +21,14 @@ export const YARN_WEIGHTS = [
   ['SUPER_BULKY', 'Super bulky (6)'],
   ['JUMBO', 'Jumbo (7)'],
 ];
-export const weightLabel = (w) => (YARN_WEIGHTS.find(([k]) => k === w) || [null, w])[1];
+const weightLabel = (w) => (YARN_WEIGHTS.find(([k]) => k === w) || [null, w])[1];
+
+/** "Brand · Weight · Colour · Amount", leaving out what isn't filled in. */
+export const yarnText = (y) => [y.brand, y.weight ? weightLabel(y.weight) : '', y.color, y.amount]
+  .filter((x) => x && x.trim()).join(' · ');
+
+/** Where the pattern is from: one book, person or link per line. */
+export const sourcesOf = (p) => p.source.split('\n').map((x) => x.trim()).filter(Boolean);
 
 export function newPatternEntity(id, now, isFreeText) {
   return {
@@ -42,13 +49,11 @@ export function newStep(sectionId, s = {}) {
   return { id: newId(), sectionId, position: 0, label: s.label || '', text: s.text || '', stitchCount: s.stitchCount ?? null, note: '' };
 }
 
-export function newDoc(now, freeText) {
-  const id = newId();
+/** A new, empty free-text pattern. */
+export function newDoc(now) {
   return {
-    pattern: newPatternEntity(id, now, freeText),
-    tags: [], hooks: [], yarns: [], photos: [],
-    sections: freeText ? [] : [newSection(id)],
-    glossary: [],
+    pattern: newPatternEntity(newId(), now, true),
+    tags: [], hooks: [], yarns: [], photos: [], sections: [], glossary: [],
   };
 }
 
@@ -86,6 +91,10 @@ export function withPositions(doc) {
   };
 }
 
+/** "Same as Arm — stop after Rnd 8", for a part that repeats another part's steps. */
+export const sameAsText = (source, section) =>
+  `Same as ${source.section.name.trim() || 'another part'}${section.linkNote.trim() ? ` — ${section.linkNote.trim()}` : ''}`;
+
 export const sectionById = (doc, id) => (id ? doc.sections.find((s) => s.section.id === id) : null);
 
 /**
@@ -98,8 +107,8 @@ export const picturesOf = (doc) => doc.photos.filter((ph) => !isPage(ph));
 /** A pattern that is only its pages (nothing written), where US/UK stitch names don't apply. */
 export const isPageOnly = (doc) => doc.pattern.isFreeText && !doc.pattern.body.trim() && pagesOf(doc).length > 0;
 
-/** The cover is never a pattern page: the chosen picture, else the first one, else none. */
-/** The cover picture, or null when the app logo is shown instead (coverPhotoId 'logo'). */
+/** The cover: the chosen picture, else the first one (never a pattern page). Null means the app
+ *  logo is shown: there are no pictures, or the user chose the logo (coverPhotoId 'logo'). */
 export function coverPhoto(doc) {
   if (doc.pattern.coverPhotoId === 'logo') return null;
   const pics = picturesOf(doc);

@@ -1,12 +1,8 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, logoImg, linkified, glossaryText, stepView } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, confirm, snackbar, fullPhoto, logoImg, linkified, patternLines, stepView } from '../ui.js';
 import { Glossary } from '../glossary.js';
 import { dirFor } from '../search.js';
-import { displayLines } from '../patternText.js';
-
-// Every line of a written pattern reads right to left, whatever its language.
-const rtlLine = (el) => { el.dir = 'rtl'; return el; };
-import { formatHook, weightLabel, coverPhoto, pagesOf, picturesOf, isPageOnly, sectionById, duplicateDoc } from '../model.js';
+import { formatHook, yarnText, sourcesOf, sameAsText, coverPhoto, pagesOf, picturesOf, isPageOnly, sectionById, duplicateDoc } from '../model.js';
 import { go, back } from '../app.js';
 
 const collapsed = new Set();
@@ -62,10 +58,10 @@ export async function detailScreen(root, id) {
 
   const rows = [];
   if (doc.hooks.length) rows.push(['Hook', doc.hooks.map(formatHook).join(', ')]);
-  for (const y of doc.yarns) rows.push(['Yarn', [y.brand, y.weight ? weightLabel(y.weight) : '', y.color, y.amount].filter((x) => x && x.trim()).join(' · ')]);
+  for (const y of doc.yarns) rows.push(['Yarn', yarnText(y)]);
   if (p.finishedSize.trim()) rows.push(['Size', p.finishedSize]);
   if (p.estimatedTime.trim()) rows.push(['Time', p.estimatedTime]);
-  const sources = p.source.split('\n').map((x) => x.trim()).filter(Boolean);
+  const sources = sourcesOf(p);
   if (sources.length) rows.push([sources.length > 1 ? 'Sources' : 'Source', sources.map((l) => h('div', { dir: dirFor(l) }, linkified(l)))]);
   if (rows.length) {
     content.append(infoCard('Materials & info', rows.map(([k, v]) => h('div.info-row', h('span.info-key', k),
@@ -86,7 +82,7 @@ export async function detailScreen(root, id) {
   } else if (p.isFreeText) {
     const card = h('section.part');
     if (!p.body.trim()) card.append(h('div.muted', 'Nothing written yet. Tap ✎ to write the pattern.'));
-    else for (const line of displayLines(p.body)) card.append(line.trim() ? rtlLine(glossaryText(line, glossary, 'p')) : h('div.blank-line'));
+    else card.append(...patternLines(p.body, glossary));
     content.append(card);
   } else {
     const single = doc.sections.length === 1 && !doc.sections[0].section.name.trim();
@@ -128,7 +124,7 @@ function partCard(doc, s, single, glossary) {
   }
   if (source) {
     body.append(h('div.link-note', icon('link', 'small'),
-      h('span', { dir: 'auto' }, `Same as ${source.section.name.trim() || 'another part'}${sec.linkNote.trim() ? ` — ${sec.linkNote}` : ''}`)));
+      h('span', { dir: 'auto' }, sameAsText(source, sec))));
   }
   if (sec.notes.trim()) body.append(h('div.part-notes.prewrap', { dir: dirFor(sec.notes) }, linkified(sec.notes)));
   for (const st of source?.steps || []) body.append(stepView(st, glossary, true));
