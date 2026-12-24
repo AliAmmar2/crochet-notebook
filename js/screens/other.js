@@ -1,10 +1,11 @@
 import { dirFor } from '../search.js';
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, dialog, confirm, askText, download, snackbar, fmtDate } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, dialog, confirm, askText, download, snackbar, fmtDate, rowsEditor } from '../ui.js';
 import { writeZip, readZip } from '../zip.js';
 import { newId } from '../model.js';
 import { back, go } from '../app.js';
 import * as sync from '../sync.js';
+import { STANDARD_WORDS, MAX_WORDS } from '../crochetKeys.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const TRASH_DAYS = 30;
@@ -54,6 +55,7 @@ export async function trashScreen(root) {
 
 export async function settingsScreen(root) {
   const cats = await db.categories();
+  const words = [...((await db.getMeta('keyboardWords'))?.list || STANDARD_WORDS)];
   const status = h('div.status');
   const busy = (text) => { status.textContent = text || ''; };
 
@@ -167,6 +169,23 @@ export async function settingsScreen(root) {
           h('button.outline-btn', { type: 'button', onclick: () => fileInput.click() }, 'Restore…')),
         fileInput, status, usage ? h('p.hint', usage) : null),
       h('section.info-card',
+        h('h3', 'Crochet keyboard words'),
+        h('p.hint', `The words on the keyboard in the pattern box, in this order. The first ${MAX_WORDS} fit.`),
+        h('div.word-rows', rowsEditor(words, {
+          up: true,
+          addLabel: 'Add word',
+          onChange: () => db.saveKeyboardWords(words.map((w) => w.trim()).filter(Boolean)),
+          attrs: (i) => ({ 'aria-label': `Word ${i + 1}`, placeholder: 'Word', maxlength: 30 }),
+        })),
+        h('button.text-btn', {
+          type: 'button',
+          onclick: async () => {
+            if (!(await confirm('Use the standard words?', 'Your list is replaced by the words the keyboard came with.', 'Replace', true))) return;
+            await db.saveKeyboardWords(STANDARD_WORDS);
+            settingsScreen(root);
+          },
+        }, 'Use the standard words')),
+      h('section.info-card',
         h('h3', 'Categories'),
         catList,
         h('button.text-btn', {
@@ -259,7 +278,7 @@ export function helpScreen(root) {
     h('main.content.help',
       block('Photos or screenshots', 'Tap New pattern, then Photos or screenshots. The iPhone asks where from: choose Take Photo for a pattern on paper, or Photo Library for screenshots and saved pictures (pick several, in order). Give it a title, and the pictures become the pattern’s pages, full size.'),
       block('Scanning a paper page', 'After Take Photo, the scanner opens. It finds the page by itself; drag a round handle if a corner is off, then tap Next. The page comes out straight and cleaned up; try Clean, Black & white or Original, and Turn if it’s sideways. Tap Next page for the next one, Done when finished.'),
-      block('Write it', 'Type or paste the pattern in Arabic or English. Every line reads right to left. Steps are numbered for you in Arabic (١- ٢- ٣-); other numbers stay in English digits. Press Enter twice for a line without a number. Write #Head# for a bold title (the # signs disappear); the steps under it start again at ١. A step for several rows can be written like ٥->٧; the next one is then ٨. While writing, the crochet keyboard at the bottom has your crochet words, numbers and symbols; tap ABC for the normal keyboard and Crochet keys to come back.'),
+      block('Write it', 'Type or paste the pattern in Arabic or English. Every line reads right to left. Steps are numbered for you in Arabic (١- ٢- ٣-); other numbers stay in English digits. Press Enter twice for a line without a number. Write #Head# for a bold title (the # signs disappear); the steps under it start again at ١. A step for several rows can be written like ٥->٧; the next one is then ٨. While writing, the crochet keyboard at the bottom has your crochet words, numbers and symbols; tap ABC for the normal keyboard and Crochet keys to come back. The curved arrows undo and redo. Choose your own words in Settings & backup.'),
       block('Pattern pages and photos', 'In the editor, Pattern pages are the pattern itself: add more (Take Photo scans a paper page), change their order, or tap one and choose Straighten & clean. Photos are pictures of the finished piece; the cover is chosen from these.'),
       block('Sharing', 'On a pattern, tap ⋮ then Share to send it to someone as a PDF or as pictures.'),
       sync.available() ? block('On more than one device', 'In Settings & backup, tap Sign in with Google. Your patterns are kept in your own Google Drive and appear on every device where you sign in. The cloud at the top of the list shows the sync; if it says Tap to sync, tap it.') : null,

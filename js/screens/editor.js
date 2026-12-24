@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, askText, snackbar, photoImg, logoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto } from '../ui.js';
+import { h, fill, icon, iconButton, topBar, menu, dialog, confirm, askText, snackbar, photoImg, logoImg, autoGrow, debounce, storePickedImage, isFreshCameraPhoto, rowsEditor } from '../ui.js';
 import { parse } from '../parser.js';
 import { dirFor } from '../search.js';
 import {
@@ -9,7 +9,7 @@ import {
 import { back, setLeaveGuard } from '../app.js';
 import { setEditing } from '../sync.js';
 import { patternTextBox } from '../patternText.js';
-import { attachCrochetKeys } from '../crochetKeys.js';
+import { attachCrochetKeys, STANDARD_WORDS } from '../crochetKeys.js';
 
 const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
@@ -20,6 +20,8 @@ export async function editorScreen(root, id) {
   if (!doc) { setEditing(null); back(); return; }
   let everSaved = !!id;
   let cats = await db.categories();
+  const words = (await db.getMeta('keyboardWords'))?.list || STANDARD_WORDS;
+  const textHistory = { undo: [], redo: [] };
 
   const save = debounce(async () => {
     if (!everSaved && isBlank(doc)) return;
@@ -178,23 +180,14 @@ export async function editorScreen(root, id) {
   function sourcesEditor() {
     const p = doc.pattern;
     const list = p.source.trim() ? p.source.split('\n') : [''];
-    const rows = h('div.source-rows');
-    const save = () => { p.source = list.map((x) => x.trim()).filter(Boolean).join('\n'); changed(); };
-    const draw = (focusLast) => {
-      fill(rows, list.map((v, i) => h('div.source-row',
-        h('input', {
-          type: 'text', value: v, dir: dirFor(v), autocapitalize: 'off', autocorrect: 'off', spellcheck: false,
-          'aria-label': `Source or link ${i + 1}`, placeholder: i ? 'https://…' : 'Book, person or https://…', enterkeyhint: 'done',
-          oninput: (e) => { list[i] = e.target.value; e.target.dir = dirFor(e.target.value); save(); },
-        }),
-        list.length > 1 ? iconButton('close', 'Remove', () => { list.splice(i, 1); save(); draw(); }) : null)));
-      if (focusLast) rows.lastChild.querySelector('input').focus();
-    };
-    draw();
     return h('div.field', h('span.field-label', 'Source & links'),
       h('span.hint', 'A book, a person or a web link. Tap + to add another.'),
-      rows,
-      h('button.text-btn', { type: 'button', onclick: () => { list.push(''); draw(true); } }, icon('plus', 'small'), ' Add link'));
+      rowsEditor(list, {
+        min: 1,
+        addLabel: 'Add link',
+        onChange: () => { p.source = list.map((x) => x.trim()).filter(Boolean).join('\n'); changed(); },
+        attrs: (i) => ({ 'aria-label': `Source or link ${i + 1}`, placeholder: i ? 'https://…' : 'Book, person or https://…' }),
+      }));
   }
 
   /** Optional cover photo; without one the app logo is shown. */
@@ -460,6 +453,7 @@ export async function editorScreen(root, id) {
         !p.isFreeText ? h('button.text-btn', { type: 'button', onclick: () => pasteLines(null) }, icon('paste', 'small'), ' Paste or type many lines…') : null));
     if (p.isFreeText) {
       const body = patternTextBox(p.body, {
+        history: textHistory,
         placeholder: 'Write the pattern any way you like, in English or Arabic.',
         onChange: (text) => {
           const wasPageOnly = isPageOnly(doc);
@@ -475,7 +469,7 @@ export async function editorScreen(root, id) {
       });
       // One crochet keyboard at a time: the editor redraws itself now and then.
       document.querySelectorAll('.ck-panel, .ck-bar').forEach((el) => el.remove());
-      attachCrochetKeys(body);
+      attachCrochetKeys(body, words);
       instructions.append(body);
     } else {
       doc.sections.forEach((s, i) => instructions.append(partEditor(s, i)));

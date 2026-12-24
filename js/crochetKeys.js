@@ -4,18 +4,18 @@
 // that then sits above the normal keyboard switches back. The choice is remembered.
 import { h, icon } from './ui.js';
 
-// The user's words, in their order. If the list grows, the keyboard shows the first
-// MAX_WORDS of them.
-const WORDS = ['تزايد', 'تناقص', 'حشو', 'دائرة', 'Bloop', 'سلسلة', 'غرزة', 'منزلقة', 'عامود'];
-const MAX_WORDS = 15;
+// The words it starts with; the user can change them in Settings. The keyboard shows the first
+// MAX_WORDS of the list.
+export const STANDARD_WORDS = ['تزايد', 'تناقص', 'حشو', 'دائرة', 'Bloop', 'سلسلة', 'غرزة', 'منزلقة', 'عامود'];
+export const MAX_WORDS = 15;
 // The other keys sit where the iPhone's own 123 keyboard has them: numbers on top, "-" first
-// and the brackets in the second row, "#" where its #+= key is, the comma in the middle of
-// the third row, delete at its right, then ABC, space and return along the bottom.
+// and the brackets in the second row, "#" where its #+= key is, then the comma, undo and
+// redo, and delete at the right of that row, then ABC, space and return along the bottom.
 const NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 const ROW2 = ['-', '+', 'x', '>', '(', ')'];
 
 /** Adds the crochet keyboard to a pattern box made by patternTextBox(). */
-export function attachCrochetKeys(box) {
+export function attachCrochetKeys(box, words) {
   let mode = localStorage.getItem('keyboard') === 'normal' ? 'normal' : 'crochet';
   let repeatTimer = null;
 
@@ -53,13 +53,17 @@ export function attachCrochetKeys(box) {
     box.typeText(sym);
   };
 
+  const undoKey = (cls) => key(icon('undo'), `${cls}.ck-undo`, () => box.undo(), { repeat: true, aria: 'Undo' });
+
   const panel = h('div.ck-panel', { hidden: true, role: 'group', 'aria-label': 'Crochet keyboard' },
-    h('div.ck-words', { dir: 'rtl' }, WORDS.slice(0, MAX_WORDS).map((w) => key(w, '.ck-word', () => typeWord(w)))),
+    h('div.ck-words', { dir: 'rtl' }, words.slice(0, MAX_WORDS).map((w) => key(w, '.ck-word', () => typeWord(w)))),
     h('div.ck-row.ck-numbers', NUMBERS.map((n) => key(n, '', () => box.typeText(n)))),
     h('div.ck-row.ck-row2', ROW2.map((s) => key(s, '', () => typeSymbol(s)))),
     h('div.ck-row.ck-row3',
       key('#', '.ck-fn', () => typeSymbol('#'), { aria: 'Title mark #' }),
       key(',', '', () => typeSymbol(','), { aria: 'Comma' }),
+      undoKey('.ck-fn'),
+      key(icon('undo', 'redo'), '.ck-fn.ck-redo', () => box.redo(), { repeat: true, aria: 'Redo' }),
       key('⌫', '.ck-fn', () => box.pressBackspace(), { repeat: true, aria: 'Delete' })),
     h('div.ck-row.ck-bottom',
       key('ABC', '.ck-fn', () => switchTo('normal'), { aria: 'Normal keyboard' }),
@@ -67,9 +71,18 @@ export function attachCrochetKeys(box) {
       key('return', '.ck-enter', () => box.pressEnter(), { aria: 'New line' })));
 
   const bar = h('div.ck-bar', { hidden: true },
+    undoKey('.ck-back'),
     key([icon('edit', 'small'), ' Crochet keys'], '.ck-back', () => switchTo('crochet'), { aria: 'Crochet keyboard' }));
 
   document.body.append(panel, bar);
+
+  // Undo and Redo look faded when there is nothing to undo or redo.
+  const showHistory = () => [panel, bar].forEach((el) => {
+    el.querySelectorAll('.ck-undo').forEach((b) => b.classList.toggle('off', !box.canUndo()));
+    el.querySelectorAll('.ck-redo').forEach((b) => b.classList.toggle('off', !box.canRedo()));
+  });
+  box.addEventListener('pt-history', showHistory);
+  showHistory();
 
   const vv = window.visualViewport;
   // The "Crochet keys" button rides just above the iPhone keyboard.

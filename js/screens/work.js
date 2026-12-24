@@ -18,7 +18,7 @@ export async function workScreen(root, id) {
   const keyOf = (ws) => doneKey(id, ws.section.section.id, ws.step.id, ws.copyIndex);
   let scale = savedScale || 1;
 
-  const wakeLock = await keepAwake();
+  const letSleep = keepAwake();
   const list = h('main.work-list');
   const progressBar = h('div.progress', h('div.progress-fill'));
   const progressText = h('div.progress-text');
@@ -133,7 +133,8 @@ export async function workScreen(root, id) {
     const i = lineEls.findIndex((el) => el.getBoundingClientRect().bottom > top);
     if (i < 0) return;
     const offset = Math.max(0, Math.round(top - lineEls[i].getBoundingClientRect().top));
-    if (i === progress.scrollIndex && offset === progress.scrollOffset) return;
+    // (A pixel or two is just rounding, not the user moving on.)
+    if (i === progress.scrollIndex && Math.abs(offset - progress.scrollOffset) < 3) return;
     progress = { ...progress, scrollIndex: i, scrollOffset: offset };
     db.savePlace(progress);
   }, 600);
@@ -192,15 +193,27 @@ export async function workScreen(root, id) {
     saveScroll.flush();
     root.classList.remove('work');
     root.style.removeProperty('--work-scale');
-    wakeLock?.release?.().catch(() => {});
+    letSleep();
   }, () => saveScroll.flush());
 }
 
-/** Keeps the screen on while working, where the browser allows it. */
-async function keepAwake() {
-  try {
-    return await navigator.wakeLock?.request('screen');
-  } catch {
-    return null;
-  }
+/** Keeps the screen on while working, where the browser allows it. Returns a function to stop. */
+function keepAwake() {
+  let lock = null;
+  let on = true;
+  // The browser lets go whenever the app is left for a moment, so ask again on coming back.
+  const ask = async () => {
+    if (!on || document.visibilityState !== 'visible') return;
+    try {
+      const l = await navigator.wakeLock?.request('screen');
+      if (on) lock = l; else l?.release();
+    } catch { /* not allowed, e.g. in Low Power Mode */ }
+  };
+  document.addEventListener('visibilitychange', ask);
+  ask();
+  return () => {
+    on = false;
+    document.removeEventListener('visibilitychange', ask);
+    lock?.release().catch(() => {});
+  };
 }

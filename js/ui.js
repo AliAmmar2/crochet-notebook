@@ -49,6 +49,8 @@ const ICONS = {
   star: '<path d="m12 3.5 2.6 5.6 6 .6-4.5 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.5-4.1 6-.6z"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
   trash: '<path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  undo: '<path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -357,6 +359,27 @@ export function stepView(step, glossary, dimmed = false) {
       step.text.trim() ? glossaryText(step.text, glossary, 'div') : null,
       step.note.trim() ? h('div.step-note', { dir: dirFor(step.note) }, linkified(step.note)) : null),
     step.stitchCount != null ? h('span.badge', `(${step.stitchCount})`) : null);
+}
+
+/**
+ * Rows of one-line text fields with a remove button, and up buttons when `up` is set.
+ * list is changed in place; onChange() is called after every change. attrs(i) → field attributes.
+ */
+export function rowsEditor(list, { onChange, attrs, addLabel, min = 0, up = false }) {
+  const rows = h('div.edit-rows');
+  const draw = (focusLast) => {
+    const edit = (change) => () => { change(); onChange(); draw(); };
+    fill(rows, list.map((v, i) => h('div.edit-row',
+      h('input', {
+        type: 'text', value: v, dir: dirFor(v), autocapitalize: 'off', autocorrect: 'off', spellcheck: false, enterkeyhint: 'done', ...attrs(i),
+        oninput: (e) => { list[i] = e.target.value; e.target.dir = dirFor(e.target.value); onChange(); },
+      }),
+      up && i ? iconButton('up', 'Move up', edit(() => list.splice(i - 1, 0, list.splice(i, 1)[0]))) : null,
+      list.length > min ? iconButton('close', 'Remove', edit(() => list.splice(i, 1))) : null)));
+    if (focusLast) rows.lastChild.querySelector('input').focus();
+  };
+  draw();
+  return [rows, h('button.text-btn', { type: 'button', onclick: () => { list.push(''); draw(true); } }, icon('plus', 'small'), ` ${addLabel}`)];
 }
 
 /** Text area that grows with its content. */

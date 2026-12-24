@@ -411,9 +411,9 @@ label.text-btn { cursor: pointer; }
 
 /* ---- Links ---- */
 a.link { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; unicode-bidi: isolate; }
-.source-rows { display: flex; flex-direction: column; gap: 8px; }
-.source-row { display: flex; align-items: center; gap: 4px; }
-.source-row input { flex: 1; min-width: 0; }
+.edit-rows { display: flex; flex-direction: column; gap: 8px; }
+.edit-row { display: flex; align-items: center; gap: 4px; }
+.edit-row input { flex: 1; min-width: 0; }
 
 /* #Title# lines in free text */
 .text-title { margin-top: 14px; }
@@ -448,7 +448,7 @@ a.link { color: var(--primary); text-decoration: underline; text-underline-offse
 .ck-row { display: grid; gap: 5px; }
 .ck-numbers { grid-template-columns: repeat(10, 1fr); }
 .ck-row2 { grid-template-columns: repeat(6, 1fr); }
-.ck-row3 { grid-template-columns: 1.5fr 4fr 1.5fr; }
+.ck-row3 { grid-template-columns: 1.5fr 1.8fr 1.1fr 1.1fr 1.5fr; }
 .ck-bottom { grid-template-columns: 1.5fr 5fr 1.8fr; }
 .ck-key {
   min-height: 42px; border: 0; border-radius: 8px; padding: 0 6px;
@@ -460,5 +460,10 @@ a.link { color: var(--primary); text-decoration: underline; text-underline-offse
 .ck-space { font-size: 14px; color: var(--on-variant); }
 .ck-fn { background: var(--high); font-size: 16px; font-weight: 600; }
 .ck-enter { background: var(--primary); color: var(--on-primary); font-size: 16px; font-weight: 600; }
-.ck-bar { position: fixed; left: 0; right: 0; z-index: 65; display: flex; justify-content: flex-end; padding: 4px 8px; pointer-events: none; }
+.ck-bar { position: fixed; left: 0; right: 0; z-index: 65; display: flex; justify-content: flex-end; gap: 8px; padding: 4px 8px; pointer-events: none; }
 .ck-back { pointer-events: auto; min-height: 36px; background: var(--primary); color: var(--on-primary); font-size: 14px; font-weight: 600; border-radius: 18px; padding: 0 14px; display: inline-flex; align-items: center; gap: 4px; }
+.ck-undo .icon, .ck-redo .icon { width: 22px; height: 22px; vertical-align: middle; }
+.ck-redo .icon { transform: scaleX(-1); }
+.ck-key.off .icon { opacity: .35; }
+/* Words past the ones that fit on the keyboard. */
+.word-rows .edit-row:nth-child(n + 16) input { opacity: .5; }

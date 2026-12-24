@@ -91,6 +91,9 @@ export async function init() {
 export const getMeta = (key) => tx(['meta'], 'readonly', (s) => wrap(s.meta.get(key)));
 export const setMeta = (key, value) => tx(['meta'], 'readwrite', (s) => { s.meta.put(value, key); });
 
+/** The words on the crochet keyboard, kept as { list, t } so the newer list wins in a sync. */
+export const saveKeyboardWords = (list) => wtx([], (s) => { s.meta.put({ list, t: Date.now() }, 'keyboardWords'); });
+
 export async function allPatterns() {
   const list = await tx(['patterns'], 'readonly', (s) => all(s.patterns));
   return list.map(cleanDoc);
@@ -207,7 +210,7 @@ export async function deleteUnusedPhotos() {
 // ---- Backup ----
 
 export async function snapshot() {
-  return tx(['patterns', 'categories', 'glossary', 'progress', 'done'], 'readonly', async (s) => ({
+  return tx(['patterns', 'categories', 'glossary', 'progress', 'done', 'meta'], 'readonly', async (s) => ({
     format: 1,
     exportedAt: Date.now(),
     categories: await all(s.categories),
@@ -215,6 +218,7 @@ export async function snapshot() {
     glossary: await all(s.glossary),
     progress: await all(s.progress),
     done: await all(s.done),
+    keyboardWords: (await wrap(s.meta.get('keyboardWords')))?.list, // the Android app ignores this
   }));
 }
 
@@ -261,6 +265,9 @@ export async function applyBackup(data, mode, photoBlobs) {
       for (const id of imported) await markState(s, id, ALL_STATE);
     }
     for (const [name, blob] of photoBlobs) s.photos.put(blob, name);
+    if (Array.isArray(data.keyboardWords) && (mode === 'replace' || !(await wrap(s.meta.get('keyboardWords'))))) {
+      s.meta.put({ list: data.keyboardWords.map(String), t: Date.now() }, 'keyboardWords');
+    }
   });
   await deleteUnusedPhotos();
   return result;

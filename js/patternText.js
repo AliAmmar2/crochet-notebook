@@ -144,8 +144,9 @@ function domPoint(div, off) {
 /**
  * Makes the pattern text box. onChange(text) is called after every change.
  * Returns the element; el.getCaret() / el.setCaret(caret) keep the place across redraws.
+ * history: { undo, redo }, kept by the editor so Undo still works after it redraws the box.
  */
-export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
+export function patternTextBox(initial, { placeholder = '', onChange, history = { undo: [], redo: [] } } = {}) {
   const el = document.createElement('div');
   el.className = 'pt-box';
   el.contentEditable = 'true';
@@ -158,6 +159,42 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
 
   let lines = (initial || '').split('\n').map(normalizeLine);
   let composing = false;
+
+  // ---- Undo. The browser's own undo doesn't know about redrawn lines, so the box keeps its own.
+  let caretBefore = null; // where the caret was before the change being made
+  let last = { kind: '', at: 0 }; // the latest change: letters typed in a row are undone together
+  let joinNext = false; // the next change belongs to the one just recorded
+  let kind = 'type'; // what the change being made is: 'type', 'delete' or 'step' (always on its own)
+  const starting = (k) => { kind = k; caretBefore = caretNow(); };
+  const historyChanged = () => el.dispatchEvent(new CustomEvent('pt-history'));
+
+  function record(textBefore) {
+    const now = Date.now();
+    const joined = joinNext || (kind !== 'step' && kind === last.kind && now - last.at < 1000);
+    if (!joined) history.undo.push({ text: textBefore, caret: caretBefore });
+    if (history.undo.length > 200) history.undo.shift();
+    history.redo.length = 0;
+    joinNext = false;
+    last = { kind, at: now };
+    historyChanged();
+  }
+
+  function travel(from, to) {
+    const h = from.pop();
+    if (!h) return;
+    to.push({ text: textOf(), caret: caretNow() });
+    lines = h.text.split('\n');
+    drawAll();
+    placeCaret(h.caret);
+    last = { kind: '', at: 0 };
+    joinNext = false;
+    onChange?.(textOf());
+    historyChanged();
+  }
+  el.undo = () => travel(history.undo, history.redo);
+  el.redo = () => travel(history.redo, history.undo);
+  el.canUndo = () => history.undo.length > 0;
+  el.canRedo = () => history.redo.length > 0;
 
   const textOf = () => lines.join('\n');
   const isEmpty = () => lines.length === 1 && !lines[0];
@@ -238,6 +275,7 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
     }
     if (structural || next.length !== lines.length) next = renumber(next);
     const changedText = next.join('\n') !== textOf();
+    if (changedText) record(textOf());
     lines = next;
     let redrew = false;
     const kids = [...el.childNodes];
@@ -262,17 +300,23 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
   el.addEventListener('compositionend', () => { composing = false; settle(readAll()); });
 
   el.addEventListener('beforeinput', (e) => {
+    starting(e.inputType.startsWith('delete') ? 'delete' : 'type');
     if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
       e.preventDefault();
       enter();
     } else if (e.inputType === 'deleteContentBackward' && backspaceNumber()) {
       e.preventDefault();
-    } else if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      e.preventDefault(); // the browser's undo doesn't know about redrawn lines
+    } else if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { // shake to undo
+      e.preventDefault();
+      if (e.inputType === 'historyUndo') el.undo(); else el.redo();
     }
   });
-  // Older browsers without beforeinput for Enter.
   el.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === 'y' || e.shiftKey) el.redo(); else el.undo();
+    }
+    // Older browsers without beforeinput for Enter.
     if (e.key === 'Enter' && !e.isComposing && !('onbeforeinput' in el)) { e.preventDefault(); enter(); }
   });
 
@@ -285,6 +329,7 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
     e.preventDefault();
     const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
     if (!text) return;
+    starting('step');
     deleteSelection();
     const read = readAll();
     const { line, off } = read.caret;
@@ -306,6 +351,7 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
     if (sel && sel.rangeCount && !sel.isCollapsed) {
       sel.getRangeAt(0).deleteContents();
       settle(readAll());
+      joinNext = true;
     }
   }
 
@@ -318,6 +364,7 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
     const cur = normalizeLine(read.lines[i] ?? '');
     const num = NUM.exec(cur) || RANGE.exec(cur);
     if (!num || off !== num[0].length || off === 0) return false;
+    starting('step');
     const ls = read.lines.map(normalizeLine);
     ls[i] = cur.slice(num[0].length);
     settle({ lines: ls, caret: { line: i, off: 0 } }, { force: true, structural: true });
@@ -325,6 +372,7 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
   }
 
   function enter() {
+    starting('step');
     deleteSelection();
     const read = readAll();
     const ls = read.lines.map(normalizeLine);
@@ -367,12 +415,17 @@ export function patternTextBox(initial, { placeholder = '', onChange } = {}) {
   // (The keyboard keeps the caret's line in view itself.)
   el.typeText = (text) => {
     if (document.activeElement !== el) el.focus({ preventScroll: true });
+    starting(text.length > 1 ? 'step' : 'type');
     document.execCommand('insertText', false, text); // fires input, which tidies the line
   };
-  el.pressBackspace = () => { if (!backspaceNumber()) document.execCommand('delete'); };
+  el.pressBackspace = () => {
+    if (backspaceNumber()) return;
+    starting('delete');
+    document.execCommand('delete');
+  };
   el.pressEnter = () => enter();
-  /** Deletes the one character before the caret (no step-number rule). */
-  el.deleteChar = () => { document.execCommand('delete'); };
+  /** Deletes the one character before the caret, as part of what is typed next. */
+  el.deleteChar = () => { starting('step'); document.execCommand('delete'); joinNext = true; };
   /** The text of the caret's line before the caret. */
   el.lineBeforeCaret = () => {
     const c = caretNow();
