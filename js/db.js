@@ -1,7 +1,8 @@
 // Everything is kept in the browser's IndexedDB on this device. If Google Drive sync is turned on
 // (sync.js), changes are also copied to the app's own folder in the user's Drive.
 import { seedCategories, seedGlossary } from './glossary.js';
-import { cleanDoc, withPositions, doneKey } from './model.js';
+import { cleanDoc, withPositions, doneKey, duplicateDoc } from './model.js';
+import { canonical, stateOf, textHash } from './merge.js';
 
 const DB_NAME = 'crochet-notebook';
 const STORES = ['patterns', 'categories', 'glossary', 'progress', 'done', 'photos', 'meta'];
@@ -50,9 +51,21 @@ async function tx(names, mode, fn) {
 const all = (store) => wrap(store.getAll());
 
 // ---- Change tracking for sync ----
-// meta 'chg:<patternId>' = when the pattern (or its progress) last changed on this device,
-// meta 'del:<patternId>' = when it was deleted for good, meta 'cat:<categoryId>' = { t, del }.
+// meta 'chg:<patternId>'  = when the pattern itself was last changed,
+// meta 'st:<patternId>'   = when its star, trash, counters… changed: { fav, trash, worked, count, scroll },
+// meta 'base:<patternId>' = { t, h } the version this device and Drive last had in common,
+// meta 'del:<patternId>'  = when it was deleted for good, meta 'cat:<categoryId>' = { t, del }.
 const mark = (s, id, t = Date.now()) => { s.meta.put(t, `chg:${id}`); };
+const FLAGS = { isFavorite: 'fav', deletedAt: 'trash', lastWorkedAt: 'worked' };
+async function markState(s, id, names, before = {}) {
+  const st = { ...before, ...(await wrap(s.meta.get(`st:${id}`))) };
+  for (const n of names) st[n] = Date.now();
+  s.meta.put(st, `st:${id}`);
+}
+/** doc with the star, trash and last-worked dates of `from` (they are changed on their own). */
+const withFlags = (doc, from) => (from ? {
+  ...doc, pattern: { ...doc.pattern, ...Object.fromEntries(Object.keys(FLAGS).map((k) => [k, from.pattern[k]])) },
+} : doc);
 const markCat = (s, id, del = false) => { s.meta.put({ t: Date.now(), del }, `cat:${id}`); };
 const notify = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('crochet-changed')); };
 /** A read-write transaction that always includes meta, and tells sync afterwards. */
@@ -91,20 +104,26 @@ export async function getPattern(id) {
 export async function savePattern(doc, { touch = true } = {}) {
   const now = Date.now();
   const d = withPositions(touch ? { ...doc, pattern: { ...doc.pattern, updatedAt: now } } : doc);
-  await wtx(['patterns'], (s) => { s.patterns.put(d); mark(s, d.pattern.id); });
+  await wtx(['patterns'], async (s) => {
+    s.patterns.put(withFlags(d, await wrap(s.patterns.get(d.pattern.id))));
+    mark(s, d.pattern.id);
+  });
   return d;
 }
 
-/** Changes pattern fields without touching updatedAt (favorite, trash, last worked). */
+/** Changes the star, trash or last-worked date (isFavorite, deletedAt, lastWorkedAt). */
 export async function patchPattern(id, fields) {
   return wtx(['patterns'], async (s) => {
     const d = await wrap(s.patterns.get(id));
-    if (d) { s.patterns.put({ ...d, pattern: { ...d.pattern, ...fields } }); mark(s, id); }
+    if (!d) return;
+    s.patterns.put({ ...d, pattern: { ...d.pattern, ...fields } });
+    await markState(s, id, Object.keys(fields).map((k) => FLAGS[k]));
   });
 }
 
-export async function deleteForever(ids, { fromSync = false } = {}) {
-  const t = typeof fromSync === 'number' ? fromSync : Date.now();
+/** fromSync: the time it was deleted on another device. */
+export async function deleteForever(ids, { fromSync = 0 } = {}) {
+  const t = fromSync || Date.now();
   await (fromSync ? (n, f) => tx([...n, 'meta'], 'readwrite', f) : wtx)(['patterns', 'progress', 'done'], async (s) => {
     const done = await wrap(s.done.getAll());
     const keys = await wrap(s.done.getAllKeys());
@@ -139,36 +158,36 @@ export const glossary = () => tx(['glossary'], 'readonly', (s) => all(s.glossary
 
 export async function progress(patternId) {
   const p = await tx(['progress'], 'readonly', (s) => wrap(s.progress.get(patternId)));
-  return { patternId, rowCounter: 0, repeatCounter: 0, updatedAt: 0, scrollIndex: 0, scrollOffset: 0, ...(p || {}) };
+  return { patternId, ...NO_PROGRESS, updatedAt: 0, ...p };
 }
 
-export const saveProgress = (p) => wtx(['progress'], (s) => {
-  mark(s, p.patternId);
-  s.progress.put({
-    ...p,
-    rowCounter: Math.max(0, p.rowCounter),
-    repeatCounter: Math.max(0, p.repeatCounter),
-    updatedAt: Date.now(),
-  });
+const NO_PROGRESS = { rowCounter: 0, repeatCounter: 0, scrollIndex: 0, scrollOffset: 0 };
+const saveInProgress = (patternId, fields, name) => wtx(['progress'], async (s) => {
+  const old = await wrap(s.progress.get(patternId));
+  s.progress.put({ patternId, ...NO_PROGRESS, ...old, ...fields, updatedAt: Date.now() });
+  // Counters and place share one record: only the one that changed counts as new.
+  await markState(s, patternId, [name], { count: old?.updatedAt || 0, scroll: old?.updatedAt || 0 });
 });
+export const saveCounters = ({ patternId, rowCounter, repeatCounter }) => saveInProgress(patternId, { rowCounter, repeatCounter }, 'count');
+export const savePlace = ({ patternId, scrollIndex, scrollOffset }) => saveInProgress(patternId, { scrollIndex, scrollOffset }, 'scroll');
 
 export async function doneSet(patternId) {
   const list = await tx(['done'], 'readonly', (s) => all(s.done));
   return new Set(list.filter((d) => d.patternId === patternId).map((d) => doneKey(d.patternId, d.sectionId, d.stepId, d.copyIndex)));
 }
 
-export const setDone = (rec, isDone) => wtx(['done'], (s) => {
-  mark(s, rec.patternId);
+export const setDone = (rec, isDone) => wtx(['done'], async (s) => {
   const key = doneKey(rec.patternId, rec.sectionId, rec.stepId, rec.copyIndex);
   if (isDone) s.done.put(rec, key); else s.done.delete(key);
+  await markState(s, rec.patternId, ['count']);
 });
 
 export async function resetProgress(patternId) {
   await wtx(['progress', 'done'], async (s) => {
-    mark(s, patternId);
     s.progress.delete(patternId);
     const keys = await wrap(s.done.getAllKeys());
     keys.filter((k) => k.startsWith(`${patternId}|`)).forEach((k) => s.done.delete(k));
+    await markState(s, patternId, ['count', 'scroll']);
   });
 }
 
@@ -199,6 +218,7 @@ export async function snapshot() {
   }));
 }
 
+const ALL_STATE = ['fav', 'trash', 'worked', 'count', 'scroll'];
 /** Writes a backup in. "replace" wipes first; "merge" keeps the newer copy of each pattern. */
 export async function applyBackup(data, mode, photoBlobs) {
   const result = { added: 0, updated: 0, skipped: 0 };
@@ -213,6 +233,7 @@ export async function applyBackup(data, mode, photoBlobs) {
       for (const d of data.patterns || []) { s.patterns.put(withPositions(cleanDoc(d))); mark(s, d.pattern.id); ids.add(d.pattern.id); result.added++; }
       progressFor(ids).forEach((p) => s.progress.put(p));
       doneFor(ids).forEach((d) => s.done.put(d, doneKey(d.patternId, d.sectionId, d.stepId, d.copyIndex)));
+      for (const id of ids) await markState(s, id, ALL_STATE);
     } else {
       const existingCats = new Map((await all(s.categories)).map((c) => [c.name.trim().toLowerCase(), c]));
       let order = Math.max(-1, ...[...existingCats.values()].map((c) => c.sortOrder)) + 1;
@@ -237,6 +258,7 @@ export async function applyBackup(data, mode, photoBlobs) {
       }
       progressFor(imported).forEach((p) => s.progress.put(p));
       doneFor(imported).forEach((d) => s.done.put(d, doneKey(d.patternId, d.sectionId, d.stepId, d.copyIndex)));
+      for (const id of imported) await markState(s, id, ALL_STATE);
     }
     for (const [name, blob] of photoBlobs) s.photos.put(blob, name);
   });
@@ -246,67 +268,141 @@ export async function applyBackup(data, mode, photoBlobs) {
 
 // ---- Sync (used by sync.js) ----
 
-/** What this device has: { patterns: Map id→changed time, deleted: Map id→time }. */
+const readMeta = async (s) => {
+  const [keys, vals] = [await wrap(s.meta.getAllKeys()), await wrap(s.meta.getAll())];
+  return new Map(keys.map((k, i) => [k, vals[i]]));
+};
+const changedAt = (meta, d) => meta.get(`chg:${d.pattern.id}`) ?? d.pattern.updatedAt ?? 0;
+
+/**
+ * What this device has: patterns: id → { t, base } and, for those deleted for good,
+ * deleted: id → { t, base, trashed: when it went to the Trash }.
+ */
 export async function syncState() {
   return tx(['patterns', 'meta'], 'readonly', async (s) => {
-    const keys = await wrap(s.meta.getAllKeys());
-    const vals = await wrap(s.meta.getAll());
-    const meta = new Map(keys.map((k, i) => [k, vals[i]]));
-    const patterns = new Map();
-    for (const d of await all(s.patterns)) patterns.set(d.pattern.id, meta.get(`chg:${d.pattern.id}`) ?? d.pattern.updatedAt ?? 0);
+    const meta = await readMeta(s);
+    const patterns = new Map((await all(s.patterns)).map((d) => [d.pattern.id, { t: changedAt(meta, d), base: meta.get(`base:${d.pattern.id}`) }]));
     const deleted = new Map();
-    for (const [k, v] of meta) if (typeof k === 'string' && k.startsWith('del:') && !patterns.has(k.slice(4))) deleted.set(k.slice(4), v);
+    for (const [k, t] of meta) {
+      const id = k.startsWith('del:') ? k.slice(4) : null;
+      if (id && !patterns.has(id)) deleted.set(id, { t, base: meta.get(`base:${id}`), trashed: meta.get(`st:${id}`)?.trash ?? t });
+    }
     return { patterns, deleted };
   });
 }
 
-/** One pattern with its progress, as it is uploaded. */
+/** The state (merge.js stateOf) of every pattern: Map id → state. */
+export async function syncStates(only) {
+  return tx(['patterns', 'progress', 'done', 'meta'], 'readonly', async (s) => {
+    const meta = await readMeta(s);
+    const progress = new Map((await all(s.progress)).map((p) => [p.patternId, p]));
+    const done = new Map();
+    for (const d of await all(s.done)) done.set(d.patternId, [...(done.get(d.patternId) || []), d]);
+    return new Map((await all(s.patterns)).filter((d) => !only || d.pattern.id === only)
+      .map(({ pattern: p }) => [p.id, stateOf(p, progress.get(p.id), done.get(p.id), meta.get(`st:${p.id}`))]));
+  });
+}
+
+/** Stores the parts of a state that are later than what this device has. */
+export async function syncSetState(id, state) {
+  const mine = (await syncStates(id)).get(id);
+  if (!mine) return;
+  await tx(['patterns', 'progress', 'done', 'meta'], 'readwrite', async (s) => {
+    const d = await wrap(s.patterns.get(id));
+    if (!d) return;
+    const st = { ...Object.fromEntries(Object.entries(mine).map(([k, x]) => [k, x.t])), ...(await wrap(s.meta.get(`st:${id}`))) };
+    const take = Object.keys(state).filter((k) => state[k].t >= st[k] && canonical(state[k]) !== canonical(mine[k]));
+    const pattern = { ...d.pattern };
+    for (const [field, k] of Object.entries(FLAGS)) if (take.includes(k)) pattern[field] = state[k].v;
+    s.patterns.put({ ...d, pattern });
+    const p = { patternId: id, ...NO_PROGRESS, updatedAt: 0, ...(await wrap(s.progress.get(id))) };
+    if (take.includes('count')) {
+      Object.assign(p, { rowCounter: state.count.v.row, repeatCounter: state.count.v.repeat });
+      for (const k of await wrap(s.done.getAllKeys())) if (k.startsWith(`${id}|`)) s.done.delete(k);
+      for (const [sectionId, stepId, copyIndex] of state.count.v.done) s.done.put({ patternId: id, sectionId, stepId, copyIndex }, doneKey(id, sectionId, stepId, copyIndex));
+    }
+    if (take.includes('scroll')) [p.scrollIndex, p.scrollOffset] = state.scroll.v;
+    if (take.includes('count') || take.includes('scroll')) s.progress.put(p);
+    for (const k of take) st[k] = state[k].t;
+    s.meta.put(st, `st:${id}`);
+  });
+}
+
+/** One pattern as it is uploaded, with its state. */
 export async function syncPayload(id) {
+  const state = (await syncStates(id)).get(id);
   return tx(['patterns', 'progress', 'done'], 'readonly', async (s) => {
     const d = await wrap(s.patterns.get(id));
     if (!d) return null;
     const done = (await all(s.done)).filter((x) => x.patternId === id);
-    return { doc: withPositions(cleanDoc(d)), progress: (await wrap(s.progress.get(id))) || null, done };
+    return { doc: withPositions(cleanDoc(d)), progress: (await wrap(s.progress.get(id))) || null, done, state };
   });
 }
 
+/** Remembers that this device and Drive both have version t (doc: as uploaded, else as stored). */
+export async function syncSetBase(id, t, doc) {
+  await tx(['patterns', 'meta'], 'readwrite', async (s) => {
+    const d = doc || (await wrap(s.patterns.get(id)));
+    if (d) s.meta.put({ t, h: textHash(d) }, `base:${id}`);
+  });
+}
+
+/** An older text, kept as a pattern of its own next to the newer one. */
+function putCopy(s, doc) {
+  const now = Date.now();
+  const copy = duplicateDoc(doc, now);
+  copy.pattern.title = `${doc.pattern.title.trim() || 'Untitled pattern'} (other copy)`;
+  s.patterns.put(copy);
+  mark(s, copy.pattern.id, now);
+}
+
 /**
- * Writes a pattern that came from Drive, unless this device changed it after `notAfter`
- * (it was edited while syncing). Returns false when it was skipped.
+ * Stores a pattern that came from Drive (version t), unless it was edited here since `expected`.
+ * mine: this device's own text, when it must be kept as a copy. Returns false when skipped.
  */
-export async function syncApply(payload, t, notAfter) {
-  const id = payload.doc.pattern.id;
-  const ok = await tx(['patterns', 'progress', 'done', 'meta'], 'readwrite', async (s) => {
-    const cur = await wrap(s.meta.get(`chg:${id}`));
-    if (cur != null && cur > notAfter) return false;
-    s.patterns.put(withPositions(cleanDoc(payload.doc)));
-    s.progress.delete(id);
-    if (payload.progress) s.progress.put(payload.progress);
-    const keys = await wrap(s.done.getAllKeys());
-    keys.filter((k) => k.startsWith(`${id}|`)).forEach((k) => s.done.delete(k));
-    (payload.done || []).forEach((d) => s.done.put(d, doneKey(d.patternId, d.sectionId, d.stepId, d.copyIndex)));
+export async function syncApply(doc, t, expected, mine) {
+  const id = doc.pattern.id;
+  return tx(['patterns', 'meta'], 'readwrite', async (s) => {
+    const cur = await wrap(s.patterns.get(id));
+    if (cur && ((await wrap(s.meta.get(`chg:${id}`))) ?? cur.pattern.updatedAt ?? 0) !== expected) return false;
+    if (mine) putCopy(s, mine);
+    s.patterns.put(withFlags(withPositions(cleanDoc(doc)), cur));
     s.meta.put(t, `chg:${id}`);
+    s.meta.put({ t, h: textHash(doc) }, `base:${id}`);
     s.meta.delete(`del:${id}`);
     return true;
   });
-  return ok;
+}
+
+/** Keeps Drive's older text (version t) as a copy; this device's own text will replace it there. */
+export async function syncKeepCopy(doc, t, id) {
+  return tx(['patterns', 'meta'], 'readwrite', (s) => {
+    putCopy(s, doc);
+    s.meta.put({ t, h: textHash(doc) }, `base:${id}`);
+    return true;
+  });
 }
 
 /** Categories with their change times: { list, times: { id: { t, del } } }. */
 export async function syncCategories() {
   return tx(['categories', 'meta'], 'readonly', async (s) => {
-    const keys = await wrap(s.meta.getAllKeys());
-    const vals = await wrap(s.meta.getAll());
-    const times = {};
-    keys.forEach((k, i) => { if (typeof k === 'string' && k.startsWith('cat:')) times[k.slice(4)] = vals[i]; });
-    return { list: await all(s.categories), times };
+    return readCategories(s);
   });
 }
+async function readCategories(s) {
+  const times = {};
+  for (const [k, v] of await readMeta(s)) if (k.startsWith('cat:')) times[k.slice(4)] = v;
+  return { list: await all(s.categories), times };
+}
 
-/** Replaces the categories with the merged ones and moves patterns off merged-away categories. */
-export async function syncSetCategories(list, times, moved) {
+/**
+ * Replaces the categories with the merged ones and moves patterns off merged-away categories.
+ * Returns false, changing nothing, when they were changed here since `before` was read.
+ */
+export async function syncSetCategories({ list, times, moved }, before) {
   let changed = false;
-  await tx(['categories', 'patterns', 'meta'], 'readwrite', async (s) => {
+  const ok = await tx(['categories', 'patterns', 'meta'], 'readwrite', async (s) => {
+    if (canonical(await readCategories(s)) !== canonical(before)) return false;
     s.categories.clear();
     list.forEach((c) => s.categories.put(c));
     for (const [id, v] of Object.entries(times)) s.meta.put(v, `cat:${id}`);
@@ -318,8 +414,10 @@ export async function syncSetCategories(list, times, moved) {
       mark(s, d.pattern.id);
       changed = true;
     }
+    return true;
   });
   if (changed) notify();
+  return ok;
 }
 
 export function resolveCategory(id, moved, live) {

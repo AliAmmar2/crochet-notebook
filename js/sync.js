@@ -1,10 +1,13 @@
-// Google Drive sync. Each pattern (with its progress) is one JSON file in the app's own hidden
-// folder in the user's Drive (appDataFolder), photos are files of their own, and categories are
-// one more file. When both sides changed the same pattern, the more recent change wins.
+// Google Drive sync, in the app's own hidden folder in the user's Drive (appDataFolder):
+//   p_<id>.json  a pattern as written    s_<id>.json  its star, trash, counters, ticks, place
+//   f_<name>     a photo                 categories.json, words.json (the crochet keyboard)
+// The two pattern files are separate so that opening a pattern on one device never overwrites
+// text written on another. If the text itself was changed on two devices, both are kept.
 // Signing in uses Google's token sign-in for websites: a token lasts about an hour, and getting
 // a new one needs a tap (it opens a short Google window), so after a while the app asks for one.
 import * as db from './db.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
+import { canonical, hash, textHash, plan, settleBoth, stateOf, mergeStates, mergeCategories } from './merge.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const DAY = 24 * 60 * 60 * 1000;
@@ -190,6 +193,7 @@ async function upload(name, blob, appProperties, fileId, token) {
 
 const getFile = (id, token) => api(`/drive/v3/files/${id}?alt=media`, {}, token);
 const removeFile = (id, token) => api(`/drive/v3/files/${id}`, { method: 'DELETE' }, token);
+const readJson = async (file, token) => (await getFile(file.id, token)).json();
 const jsonBlob = (o) => new Blob([JSON.stringify(o)], { type: 'application/json' });
 
 // ---- Syncing ----
@@ -197,6 +201,13 @@ const jsonBlob = (o) => new Blob([JSON.stringify(o)], { type: 'application/json'
 let running = null;
 let again = false;
 let timer = null;
+let editing = null; // the pattern open in the editor: its text isn't replaced underneath the user
+
+/** Called by the editor when it opens a pattern, and with null when it is left. */
+export function setEditing(id) {
+  editing = id;
+  if (!id) syncSoon(1000);
+}
 
 /** Syncs a few seconds from now (after edits), or marks that a tap is needed. */
 export function syncSoon(ms = 4000) {
@@ -212,22 +223,22 @@ export function syncNow({ interactive = false } = {}) {
   clearTimeout(timer);
   timer = null;
   if (running) { again = true; return running; }
+  const saved = savedToken();
+  // Checked before `running` is set: nothing would clear it again when we stop here.
+  if (!saved && !interactive) { setStatus('needs-tap'); return Promise.resolve(); }
   running = (async () => {
     try {
-      let token = savedToken();
-      if (!token) {
-        if (!interactive) { setStatus('needs-tap'); return; }
-        token = await askToken();
-      }
+      const token = saved || await askToken(); // straight from the tap, or Google's window is blocked
       setStatus('syncing');
       let changed = 0;
-      do {
+      const copies = [];
+      for (let round = 0; round < 5 && (again || !round); round++) {
         again = false;
-        changed += await runSync(token);
-      } while (again);
+        changed += await runSync(token, copies);
+      }
       localStorage.setItem('syncAccount', JSON.stringify({ ...account(), lastSync: Date.now() }));
       setStatus('idle');
-      if (changed) window.dispatchEvent(new CustomEvent('crochet-synced', { detail: changed }));
+      if (changed) window.dispatchEvent(new CustomEvent('crochet-synced', { detail: { copies } }));
     } catch (e) {
       if (e instanceof AuthError) setStatus('needs-tap');
       else setStatus('error', e.message || String(e));
@@ -239,8 +250,8 @@ export function syncNow({ interactive = false } = {}) {
   return running;
 }
 
-/** One full sync. Returns how many patterns changed on this device. */
-async function runSync(token) {
+/** One full sync. Returns how many patterns changed here; adds titles of patterns kept twice. */
+async function runSync(token, copies) {
   const files = await listFiles(token);
   // Two devices may have made the same file at once: keep the newest, delete the rest.
   const byName = new Map();
@@ -253,68 +264,149 @@ async function runSync(token) {
   }
 
   const cats = await syncCategories(byName.get('categories.json'), token);
+  await syncWords(byName.get('words.json'), token);
 
   const remote = new Map();
+  const states = new Map();
   const photos = new Map();
   for (const f of byName.values()) {
-    const m = /^p_(.+)\.json$/.exec(f.name);
-    if (m) remote.set(m[1], { file: f, t: Number(f.appProperties?.t || 0) });
-    else if (f.name.startsWith('f_')) photos.set(f.name.slice(2), f);
+    const [, kind, name] = /^([psf])_(.+)$/.exec(f.name) || [];
+    if (kind === 'f') photos.set(name, f);
+    else if (kind) (kind === 'p' ? remote : states).set(name.replace(/\.json$/, ''), { file: f, t: Number(f.appProperties?.t || 0) });
   }
   const local = await db.syncState();
   const have = new Set(await db.photoNames());
-  const ids = new Set([...local.patterns.keys(), ...local.deleted.keys(), ...remote.keys()]);
+  const lastSync = account()?.lastSync || 0;
+  let changed = 0;
+  let waiting = 0; // patterns left for the next sync
 
+  const getPhotos = async (doc) => {
+    let n = 0;
+    for (const ph of doc.photos || []) {
+      if (have.has(ph.fileName) || !photos.has(ph.fileName)) continue;
+      await db.putPhoto(ph.fileName, await (await getFile(photos.get(ph.fileName).id, token)).blob());
+      have.add(ph.fileName);
+      n++;
+    }
+    return n;
+  };
+  /** The pattern in Drive, ready to be stored here. */
+  const fetchDoc = async (R) => {
+    const data = await readJson(R.file, token);
+    if (data.deleted) return data;
+    await getPhotos(data.doc);
+    data.doc.pattern.categoryId = db.resolveCategory(data.doc.pattern.categoryId, cats.moved, cats.live);
+    // Written by an older version of the app, which kept everything in this one file.
+    if (data.v === 1) data.state = stateOf(data.doc.pattern, data.progress, data.done, { fav: R.t, trash: R.t });
+    return data;
+  };
+  /** False when another device replaced the file since it was listed. */
+  const unchanged = async (R) => {
+    const f = await (await api(`/drive/v3/files/${R.file.id}?fields=appProperties`, {}, token)).json();
+    return Number(f.appProperties?.t || 0) === R.t;
+  };
+  const up = async (id, L, R) => {
+    if (R && !(await unchanged(R))) { again = true; waiting++; return; }
+    await uploadPattern(id, L.t, R?.file.id, photos, token);
+  };
+  const down = async (id, R, L, data, copy) => {
+    if (await db.syncApply(data.doc, R.t, L?.t, copy)) {
+      if (data.state) await db.syncSetState(id, data.state);
+      changed++;
+      return true;
+    }
+    again = true; // edited here in the meantime
+    waiting++;
+    return false;
+  };
+  const uploadDeleted = async (id, D, R) => {
+    await upload(`p_${id}.json`, jsonBlob({ v: 2, id, deleted: true, trashed: D.trashed }), { t: String(D.t) }, R?.file.id, token);
+    if (states.has(id)) await removeFile(states.get(id).file.id, token);
+  };
+
+  const both = async (id, L, R) => {
+    const data = await fetchDoc(R);
+    if (data.deleted) {
+      // Deleted for good elsewhere. Kept if it was edited here since (in the Trash, if it was
+      // put there), or taken out of the Trash.
+      const { doc, state } = await db.syncPayload(id);
+      const restored = state.trash.v == null && state.trash.t > (data.trashed ?? R.t);
+      const edited = L.base ? L.base.h !== textHash(doc) : L.t > R.t;
+      if (!restored && !edited) {
+        await db.deleteForever([id], { fromSync: R.t });
+        changed++;
+      } else await up(id, L, R);
+      return;
+    }
+    const mine = await db.syncPayload(id);
+    const verdict = settleBoth({ local: L.t, remote: R.t, base: L.base, localHash: textHash(mine.doc), remoteHash: textHash(data.doc) });
+    if (verdict === 'up') await up(id, L, R);
+    else if (verdict === 'down') await down(id, R, L, data);
+    else {
+      // The newer text keeps its place; the older one becomes a pattern of its own.
+      const title = data.doc.pattern.title.trim() || mine.doc.pattern.title.trim() || 'Untitled pattern';
+      const ok = L.t > R.t ? await db.syncKeepCopy(data.doc, R.t, id) : await down(id, R, L, data, mine.doc);
+      if (!ok) return;
+      copies.push(title);
+      changed++;
+      again = true; // sends the copy
+    }
+  };
+
+  const ids = new Set([...local.patterns.keys(), ...local.deleted.keys(), ...remote.keys()]);
   const work = [];
   for (const id of ids) {
     const L = local.patterns.get(id);
     const D = local.deleted.get(id);
-    const lt = L ?? D;
     const R = remote.get(id);
-    if (!R) work.push(['up', id, L, D]);
-    else if (lt === undefined || R.t > lt) work.push(['down', id, R, lt ?? -1]);
-    else if (lt > R.t) work.push(['up', id, L, D, R.file.id]);
+    if (L) {
+      const what = R ? plan({ local: L.t, remote: R.t, base: L.base, lastSync }) : 'up';
+      if (what === 'same') { if (L.base?.t !== R.t) await db.syncSetBase(id, R.t); continue; }
+      if (what === 'up') { work.push(() => up(id, L, R)); continue; }
+      if (editing === id) { waiting++; continue; }
+      work.push(() => both(id, L, R));
+    } else if (!D) work.push(async () => {
+      const data = await fetchDoc(R);
+      if (data.deleted) await db.deleteForever([id], { fromSync: R.t });
+      else await down(id, R, null, data);
+    });
+    else if (!R || D.t !== R.t) work.push(async () => {
+      const back = R && states.has(id) ? await readJson(states.get(id).file, token) : null;
+      const restored = back && back.trash.v == null && back.trash.t > D.trashed;
+      const edited = R && plan({ local: D.t, remote: R.t, base: D.base, lastSync }) !== 'up';
+      if (!restored && !edited) { await uploadDeleted(id, D, R); return; }
+      const data = await fetchDoc(R);
+      if (data.deleted) await db.deleteForever([id], { fromSync: R.t });
+      else if (restored || textHash(data.doc) !== D.base?.h) await down(id, R, null, data);
+      else await uploadDeleted(id, D, R);
+    });
+  }
+  let n = 0;
+  for (const job of work) {
+    if (work.length > 3) setStatus('syncing', `${++n} of ${work.length}`);
+    await job();
   }
 
-  let changed = 0;
-  let n = 0;
-  for (const [dir, id, a, b, fileId] of work) {
-    if (work.length > 3) setStatus('syncing', `${++n} of ${work.length}`);
-    if (dir === 'up') {
-      if (a !== undefined) await uploadPattern(id, a, fileId, photos, token);
-      else await upload(`p_${id}.json`, jsonBlob({ v: 1, id, deleted: true }), { t: String(b) }, fileId, token);
-    } else {
-      const data = await (await getFile(a.file.id, token)).json();
-      if (data.deleted) {
-        if (local.patterns.has(id)) changed++;
-        await db.deleteForever([id], { fromSync: a.t });
-        continue;
-      }
-      for (const ph of data.doc.photos || []) {
-        if (have.has(ph.fileName) || !photos.has(ph.fileName)) continue;
-        await db.putPhoto(ph.fileName, await (await getFile(photos.get(ph.fileName).id, token)).blob());
-        have.add(ph.fileName);
-      }
-      data.doc.pattern.categoryId = db.resolveCategory(data.doc.pattern.categoryId, cats.moved, cats.live);
-      if (await db.syncApply(data, a.t, b)) changed++;
-    }
+  // Stars, trash, counters, ticks and reading places: the later value of each.
+  for (const [id, mine] of await db.syncStates()) {
+    const S = states.get(id);
+    const mineHash = hash(canonical(mine));
+    if (S?.file.appProperties?.h === mineHash) continue;
+    if (!S && Object.values(mine).every((x) => !x.t)) continue; // never starred or worked on
+    const merged = S ? mergeStates(mine, await readJson(S.file, token)) : mine;
+    const h = hash(canonical(merged));
+    if (h !== mineHash) { await db.syncSetState(id, merged); changed++; }
+    if (S?.file.appProperties?.h !== h) await upload(`s_${id}.json`, jsonBlob(merged), { h, t: String(Date.now()) }, S?.file.id, token);
   }
 
   // Photos that arrived after their pattern did.
   const docs = await db.allPatterns();
-  for (const d of docs) {
-    for (const ph of d.photos) {
-      if (have.has(ph.fileName) || !photos.has(ph.fileName)) continue;
-      await db.putPhoto(ph.fileName, await (await getFile(photos.get(ph.fileName).id, token)).blob());
-      have.add(ph.fileName);
-      changed++;
-    }
-  }
+  for (const d of docs) changed += await getPhotos(d);
   // Photos in Drive that no pattern uses any more (a day old, so another device's upload in
-  // progress is left alone).
+  // progress is left alone; not while a newer version of a pattern is still waiting there).
   const used = new Set(docs.flatMap((d) => d.photos.map((p) => p.fileName)));
   for (const [name, f] of photos) {
-    if (!used.has(name) && Date.now() - Date.parse(f.createdTime || 0) > DAY) await removeFile(f.id, token);
+    if (!waiting && !used.has(name) && Date.now() - Date.parse(f.createdTime || 0) > DAY) await removeFile(f.id, token);
   }
   return changed;
 }
@@ -329,68 +421,33 @@ async function uploadPattern(id, t, fileId, photos, token) {
     const f = await upload(`f_${ph.fileName}`, blob, {}, null, token);
     photos.set(ph.fileName, { id: f.id, createdTime: new Date().toISOString() });
   }
-  await upload(`p_${id}.json`, jsonBlob({ v: 1, ...p }), { t: String(t) }, fileId, token);
+  // The progress goes along for a device that still has an older version of the app.
+  await upload(`p_${id}.json`, jsonBlob({ v: 2, doc: p.doc, progress: p.progress, done: p.done }), { t: String(t) }, fileId, token);
+  await db.syncSetBase(id, t, p.doc);
 }
 
-/**
- * Merges categories item by item (the newer change wins), then joins categories with the same
- * name (each device starts with its own copy of the standard ones). Returns the live ids and
- * which ids were joined into which.
- */
+/** Joins the categories. Returns the live ids and which ids were joined into which. */
 async function syncCategories(file, token) {
   const local = await db.syncCategories();
   let remote = { list: [], times: {}, moved: {} };
-  if (file) remote = { ...remote, ...(await (await getFile(file.id, token)).json()) };
+  if (file) remote = { ...remote, ...(await readJson(file, token)) };
   const merged = mergeCategories(local, remote);
-  await db.syncSetCategories(merged.list, merged.times, merged.moved);
+  if (!(await db.syncSetCategories(merged, local))) again = true; // changed here in the meantime
   if (!file || canon(merged) !== canon(remote)) {
     await upload('categories.json', jsonBlob(merged), { t: String(Date.now()) }, file?.id, token);
   }
   return { live: new Set(merged.list.map((c) => c.id)), moved: merged.moved };
 }
 
-export function mergeCategories(local, remote) {
-  const lc = new Map(local.list.map((c) => [c.id, c]));
-  const rc = new Map((remote.list || []).map((c) => [c.id, c]));
-  const lt = local.times || {};
-  const rt = remote.times || {};
-  const ids = new Set([...lc.keys(), ...rc.keys(), ...Object.keys(lt), ...Object.keys(rt)]);
-  const out = new Map();
-  const times = {};
-  for (const id of ids) {
-    const inR = rc.has(id) || rt[id]?.del;
-    const inL = lc.has(id) || lt[id]?.del;
-    const useRemote = inR && (!inL || (rt[id]?.t || 0) >= (lt[id]?.t || 0));
-    const cat = useRemote ? rc.get(id) : lc.get(id);
-    const info = (useRemote ? rt[id] : lt[id]) || { t: 0, del: false };
-    times[id] = info;
-    if (cat && !info.del) out.set(id, cat);
-  }
-  const moved = { ...(remote.moved || {}) };
-  const byName = new Map();
-  for (const c of out.values()) {
-    const key = c.name.trim().toLowerCase();
-    byName.set(key, [...(byName.get(key) || []), c]);
-  }
-  for (const group of byName.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => (rc.has(b.id) - rc.has(a.id)) || (a.id < b.id ? -1 : 1));
-    for (const c of group.slice(1)) {
-      out.delete(c.id);
-      moved[c.id] = group[0].id;
-      times[c.id] = { t: Date.now(), del: true };
-    }
-  }
-  const list = [...out.values()].sort((a, b) => a.sortOrder - b.sortOrder).map((c, i) => ({ ...c, sortOrder: i }));
-  return { list, times, moved };
-}
+/** Categories with their order removed, to tell whether two versions are the same. */
+const canon = (o) => canonical({ list: [...(o.list || [])].sort((a, b) => (a.id < b.id ? -1 : 1)), times: o.times || {}, moved: o.moved || {} });
 
-/** JSON with sorted keys, to tell whether two versions are the same. */
-function canon(o) {
-  const norm = (v) => (Array.isArray(v) ? v.map(norm)
-    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])])) : v);
-  const x = { list: [...(o.list || [])].sort((a, b) => (a.id < b.id ? -1 : 1)), times: o.times || {}, moved: o.moved || {} };
-  return JSON.stringify(norm(x));
+/** The words on the crochet keyboard: the newer list wins. */
+async function syncWords(file, token) {
+  const local = await db.getMeta('keyboardWords');
+  const t = Number(file?.appProperties?.t || 0);
+  if (t > (local?.t || 0)) await db.setMeta('keyboardWords', await readJson(file, token));
+  else if ((local?.t || 0) > t) await upload('words.json', jsonBlob(local), { t: String(local.t) }, file?.id, token);
 }
 
 // ---- Starting up ----

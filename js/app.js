@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import * as sync from './sync.js';
-import { closeMenus } from './ui.js';
+import { closeMenus, snackbar } from './ui.js';
 import { listScreen } from './screens/list.js';
 import { detailScreen } from './screens/detail.js';
 import { editorScreen } from './screens/editor.js';
@@ -78,7 +78,8 @@ async function start() {
   await route();
   sync.start();
   // Patterns changed by another device: show them, unless the user is editing or working.
-  window.addEventListener('crochet-synced', () => {
+  window.addEventListener('crochet-synced', ({ detail: { copies } }) => {
+    if (copies.length) snackbar(`“${copies[0]}” was changed on two devices, so both versions were kept.`, { label: 'OK', onclick: () => {} });
     if (/^#\/(?:p\/|trash)?$|^#\/p\/|^$/.test(location.hash) && !document.querySelector('dialog.dialog[open], .menu')) {
       const y = window.scrollY;
       route().then(() => window.scrollTo(0, y));
@@ -100,7 +101,7 @@ async function start() {
       reloading = true;
       if (/^#\/(?:edit|new)\//.test(location.hash)) {
         // Don't reload in the middle of editing; offer it instead.
-        import('./ui.js').then(({ snackbar }) => snackbar('A new version of the app is ready.', { label: 'Reload', onclick: () => location.reload() }));
+        snackbar('A new version of the app is ready.', { label: 'Reload', onclick: () => location.reload() });
       } else {
         location.reload();
       }

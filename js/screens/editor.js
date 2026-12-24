@@ -7,6 +7,7 @@ import {
   removeSection, insertParsed, toFreeText, YARN_WEIGHTS, pagesOf, picturesOf, coverPhoto, isPageOnly,
 } from '../model.js';
 import { back, setLeaveGuard } from '../app.js';
+import { setEditing } from '../sync.js';
 import { patternTextBox } from '../patternText.js';
 import { attachCrochetKeys } from '../crochetKeys.js';
 
@@ -14,19 +15,21 @@ const COMMON_HOOKS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 8, 10];
 
 /** id: an existing pattern's id, or null for a new one (always free text). */
 export async function editorScreen(root, id) {
+  setEditing(id); // before reading it, so sync can't replace it in between
   let doc = id ? await db.getPattern(id) : newDoc(Date.now());
-  if (!doc) { back(); return; }
+  if (!doc) { setEditing(null); back(); return; }
   let everSaved = !!id;
   let cats = await db.categories();
 
   const save = debounce(async () => {
     if (!everSaved && isBlank(doc)) return;
+    setEditing(doc.pattern.id);
     await db.savePattern(doc);
     if (!everSaved) history.replaceState(history.state, '', `#/edit/${doc.pattern.id}`);
     everSaved = true;
   }, 600);
   const changed = () => save();
-  setLeaveGuard(() => save.flush());
+  setLeaveGuard(async () => { await save.flush(); setEditing(null); }, () => save.flush());
 
   const main = h('main.content.editor');
   const openNotes = new Set(); // steps and parts whose empty note field is shown

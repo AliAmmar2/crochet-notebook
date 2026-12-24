@@ -58,7 +58,7 @@ export async function workScreen(root, id) {
     progress = { ...progress, [field]: Math.max(0, progress[field] + delta) };
     saveCounters();
   }
-  function saveCounters() { updateCounters(); db.saveProgress(progress); }
+  function saveCounters() { updateCounters(); db.saveCounters(progress); }
   function updateCounters() {
     rowValue.textContent = progress.rowCounter;
     repValue.textContent = progress.repeatCounter;
@@ -135,7 +135,7 @@ export async function workScreen(root, id) {
     const offset = Math.max(0, Math.round(top - lineEls[i].getBoundingClientRect().top));
     if (i === progress.scrollIndex && offset === progress.scrollOffset) return;
     progress = { ...progress, scrollIndex: i, scrollOffset: offset };
-    db.saveProgress(progress);
+    db.savePlace(progress);
   }, 600);
 
   fill(root, 
@@ -174,7 +174,20 @@ export async function workScreen(root, id) {
     });
   }
 
+  // Counters and ticks that arrived from another device.
+  const onSynced = async () => {
+    const { rowCounter, repeatCounter } = await db.progress(id);
+    progress = { ...progress, rowCounter, repeatCounter };
+    const ticks = await db.doneSet(id);
+    done.clear();
+    ticks.forEach((k) => done.add(k));
+    updateCounters();
+    if (!doc.pattern.isFreeText) { const y = window.scrollY; renderSteps(); window.scrollTo(0, y); }
+  };
+  window.addEventListener('crochet-synced', onSynced);
+
   setLeaveGuard(() => {
+    window.removeEventListener('crochet-synced', onSynced);
     window.removeEventListener('scroll', saveScroll);
     saveScroll.flush();
     root.classList.remove('work');
